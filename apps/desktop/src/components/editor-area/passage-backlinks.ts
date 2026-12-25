@@ -30,13 +30,17 @@ import {
   type Passage,
   backlinkShown,
   linkInsertion,
+  linkColumn,
+  linkInsertionAt,
   linkMeaningText,
   linksTo,
   matchBacklinks,
   passageMeaningText,
   passagesIn,
+  pathsLinked,
   plainText,
   termsIn,
+  wordsBefore,
 } from "@/lib/passage-match";
 import { canonicalWikiTarget } from "@/lib/wiki-links";
 import { useSettingsStore } from "@/stores/settings-store";
@@ -75,29 +79,40 @@ export interface PassageBacklinks {
   /** Backlinks no passage is clearly about: only the list under the title has
    *  them. */
   unmatched: readonly PageBacklink[];
+  /** Linking notes this one already links to, wherever that is. */
+  linked: readonly string[];
   /** Size of the meaning model when it could be downloaded, else null. */
   offer: number | null;
 }
 
-type OpenList = { from: number } | null;
+/** The passage whose list is open, and where the caret was put for **Insert**:
+ *  in the passage when the list opened, or anywhere since. Null is the end of
+ *  the passage: a caret left elsewhere earlier wasn't put there for this. */
+type OpenList = { from: number; spot: number | null } | null;
+
+interface AddedLink {
+  text: string;
+  at: number;
+}
 
 interface FieldValue extends PassageBacklinks {
   open: OpenList;
   /** Links added here since the note opened, by note path: what Undo takes
    *  out again. A link the writer typed has no Undo. */
-  added: ReadonlyMap<string, string>;
+  added: ReadonlyMap<string, AddedLink>;
   /** Download progress, 0 to 1; null when none runs. */
   progress: number | null;
 }
 
 export const setPassageBacklinks = StateEffect.define<PassageBacklinks>();
 export const openBacklinks = StateEffect.define<OpenList>();
-const setAdded = StateEffect.define<{ path: string; text: string | null }>();
+const setAdded = StateEffect.define<{ path: string; link: AddedLink | null }>();
 const setProgress = StateEffect.define<number | null>();
 
 const EMPTY: FieldValue = {
   placed: [],
   unmatched: [],
+  linked: [],
   offer: null,
   open: null,
   added: new Map(),
@@ -116,9 +131,23 @@ function updateValue(value: FieldValue, tr: Transaction): FieldValue {
       const to = tr.changes.mapPos(group.to, 1);
       const isOpen = open !== null && open.from === group.from;
       if (from < to) placed.push({ ...group, from, to });
-      if (isOpen) open = from < to ? { from } : null;
+      if (isOpen && open) open = from < to ? { ...open, from } : null;
     }
+    if (open && open.spot !== null) open = { ...open, spot: tr.changes.mapPos(open.spot, 1) };
     next = { ...next, placed, open };
+  }
+  if (tr.docChanged && value.added.size) {
+    const added = new Map<string, AddedLink>();
+    for (const [path, { text, at: before }] of value.added) {
+      const at = tr.changes.mapPos(before, 1);
+      // Gone when the writer deleted or changed it, or pressed ⌘Z.
+      if (tr.newDoc.sliceString(at, at + text.length) === text) added.set(path, { text, at });
+    }
+    next = { ...next, added };
+  }
+  if (next.open && tr.selection && (tr.isUserEvent("select") || tr.isUserEvent("input"))) {
+    const spot = tr.newSelection.main.head;
+    if (spot !== next.open.spot) next = { ...next, open: { ...next.open, spot } };
   }
   for (const effect of tr.effects) {
     if (effect.is(setPassageBacklinks)) next = { ...next, ...effect.value };
@@ -126,8 +155,8 @@ function updateValue(value: FieldValue, tr: Transaction): FieldValue {
     else if (effect.is(setProgress)) next = { ...next, progress: effect.value };
     else if (effect.is(setAdded)) {
       const added = new Map(next.added);
-      if (effect.value.text === null) added.delete(effect.value.path);
-      else added.set(effect.value.path, effect.value.text);
+      if (effect.value.link === null) added.delete(effect.value.path);
+      else added.set(effect.value.path, effect.value.link);
       next = { ...next, added };
     }
   }
@@ -194,20 +223,37 @@ function decorate(state: EditorState, value: FieldValue): DecorationSet {
   for (const { from, to, matches } of value.placed) {
     const text = state.doc.sliceString(from, to);
     const rows = rowsOf(matches, stem, (path) => {
-      if (!linksTo(text, path)) return "insert";
-      return value.added.has(path) ? "undo" : "linked";
+      if (value.added.has(path)) return "undo";
+      return linksTo(text, path) ? "linked" : "insert";
     });
-    const left = rows.filter((row) => row.action === "insert").length;
+    const left = rows.filter(
+      (row) => row.action === "insert" && !value.linked.includes(row.path),
+    ).length;
     const open = value.open?.from === from;
     out.push(Decoration.widget({ widget: new CountWidget(left, open), side: 1 }).range(to));
     if (!open) continue;
-    out.push(Decoration.widget({ widget: new ListWidget(rows), side: 2, block: true }).range(to));
+    out.push(
+      Decoration.widget({
+        widget: new ListWidget(rows, where(state, value.open!)),
+        side: 2,
+        block: true,
+      }).range(to),
+    );
     const shared = new Set(matches.flatMap((m) => m.terms));
     for (const { from: a, to: b } of mergedHits(text, shared)) {
       out.push(sharedWord.range(from + a, from + b));
     }
   }
   return Decoration.set(out, true);
+}
+
+/** Says where **Insert** puts a link. */
+function where(state: EditorState, open: NonNullable<OpenList>): string {
+  if (open.spot === null)
+    return "Inserts at the end of this passage. Click in the text to move it.";
+  const line = state.doc.lineAt(open.spot);
+  const near = wordsBefore(line.text, linkColumn(line.text, open.spot - line.from));
+  return near ? `Inserts at your cursor, after “${near}”` : "Inserts at your cursor";
 }
 
 const sharedWord = Decoration.mark({ class: "cm-shared-word" });
@@ -275,7 +321,10 @@ class CountWidget extends WidgetType {
   toDOM(view: EditorView): HTMLElement {
     const node = button("cm-passage-links", "", () => {
       const from = placedAt(view, view.posAtDOM(node));
-      if (from !== null) view.dispatch({ effects: openBacklinks.of(this.open ? null : { from }) });
+      if (from === null) return;
+      const caret = view.state.selection.main.head;
+      const spot = from < caret && caret <= view.posAtDOM(node) ? caret : null;
+      view.dispatch({ effects: openBacklinks.of(this.open ? null : { from, spot }) });
     });
     node.append(el("span", "wr-count-badge", this.left ? String(this.left) : "✓"));
     node.setAttribute("aria-expanded", String(this.open));
@@ -335,8 +384,7 @@ function rowElement(row: Row, act?: (row: Row) => void): HTMLElement {
     const action = button("wr-passage-act", row.action === "undo" ? "Undo" : "Insert", () =>
       act(row),
     );
-    action.title =
-      row.action === "undo" ? "Take the link out again" : "Link to this page after the passage";
+    action.title = row.action === "undo" ? "Take the link out again" : "Link to this page";
     item.append(action);
   }
   return item;
@@ -352,9 +400,12 @@ function enter(node: HTMLElement) {
 class ListWidget extends WidgetType {
   private readonly key: string;
 
-  constructor(readonly rows: readonly Row[]) {
+  constructor(
+    readonly rows: readonly Row[],
+    readonly where: string,
+  ) {
     super();
-    this.key = JSON.stringify(rows);
+    this.key = JSON.stringify([rows, where]);
   }
 
   eq(other: ListWidget): boolean {
@@ -379,17 +430,18 @@ class ListWidget extends WidgetType {
     node.firstElementChild!.replaceChildren(
       ...this.rows.map((row) =>
         rowElement(row, ({ path, action }) => {
-          const from = placedAt(view, view.posAtDOM(node));
-          if (from === null) return;
-          if (action === "undo") removeLink(view, from, path);
-          else void addLink(view, from, path);
+          if (action === "undo") removeLink(view, path);
+          else void addLink(view, path);
         }),
       ),
     );
+    if (this.rows.some((row) => row.action === "insert")) {
+      node.firstElementChild!.append(el("p", "wr-passage-where", this.where));
+    }
   }
 
   get estimatedHeight(): number {
-    return this.rows.reduce((sum, row) => sum + 50 + row.lines.length * 26, 28);
+    return this.rows.reduce((sum, row) => sum + 50 + row.lines.length * 26, 58);
   }
 
   ignoreEvent(): boolean {
@@ -476,7 +528,9 @@ async function linkTarget(path: string): Promise<string> {
   return file ? canonicalWikiTarget(file, files) : blockLinkPage(path, getWorkspaceRoot());
 }
 
-export async function addLink(view: EditorView, from: number, path: string): Promise<void> {
+/** Links to the note at `path` from the open list: at the caret when it was put
+ *  somewhere for that, else after the passage's last word. */
+async function addLink(view: EditorView, path: string): Promise<void> {
   const page = view.state.facet(pagePathFacet)();
   let target: string;
   try {
@@ -488,24 +542,33 @@ export async function addLink(view: EditorView, from: number, path: string): Pro
   }
   // The answer came back after an edit, or to another note.
   if (view.state.facet(pagePathFacet)() !== page) return;
-  const passage = passageNow(view, from);
-  if (!passage || linksTo(passage.text, path)) return;
-  const change = linkInsertion(passage, target);
+  const { open, added } = view.state.field(passageBacklinksField).value;
+  if (!open || added.has(path)) return;
+  let change: { from: number; insert: string };
+  if (open.spot === null) {
+    const passage = passageNow(view, open.from);
+    if (!passage || linksTo(passage.text, path)) return;
+    change = linkInsertion(passage, target);
+  } else {
+    const line = view.state.doc.lineAt(open.spot);
+    change = linkInsertionAt(line.text, open.spot - line.from, target);
+    change.from += line.from;
+  }
   view.dispatch({
     changes: change,
-    effects: setAdded.of({ path, text: change.insert }),
+    // The caret goes on after the link, so the next one lands behind it.
+    selection: open.spot === null ? undefined : { anchor: change.from + change.insert.length },
+    effects: setAdded.of({ path, link: { text: change.insert, at: change.from } }),
     userEvent: "input.backlink",
   });
 }
 
-export function removeLink(view: EditorView, from: number, path: string): void {
-  const text = view.state.field(passageBacklinksField).value.added.get(path);
-  const passage = passageNow(view, from);
-  const at = text && passage ? passage.text.lastIndexOf(text) : -1;
-  if (!text || !passage || at === -1) return;
+function removeLink(view: EditorView, path: string): void {
+  const link = view.state.field(passageBacklinksField).value.added.get(path);
+  if (!link) return;
   view.dispatch({
-    changes: { from: from + at, to: from + at + text.length },
-    effects: setAdded.of({ path, text: null }),
+    changes: { from: link.at, to: link.at + link.text.length },
+    effects: setAdded.of({ path, link: null }),
     userEvent: "delete.backlink",
   });
 }
@@ -738,13 +801,17 @@ class PassageBacklinksPlugin {
     const placed = [...byPassage]
       .sort(([a], [b]) => a - b)
       .map(([i, group]) => ({ from: passages[i]!.from, to: passages[i]!.to, matches: group }));
+    const linked = pathsLinked(
+      this.view.state.doc.toString(),
+      matches.map((m) => m.link.path),
+    );
     const { value } = this.view.state.field(passageBacklinksField);
     const same =
-      JSON.stringify([placed, unmatched, offer]) ===
-      JSON.stringify([value.placed, value.unmatched, value.offer]);
+      JSON.stringify([placed, unmatched, linked, offer]) ===
+      JSON.stringify([value.placed, value.unmatched, value.linked, value.offer]);
     if (!same) {
       this.view.dispatch({
-        effects: setPassageBacklinks.of({ placed, unmatched, offer }),
+        effects: setPassageBacklinks.of({ placed, unmatched, linked, offer }),
       });
     }
   }

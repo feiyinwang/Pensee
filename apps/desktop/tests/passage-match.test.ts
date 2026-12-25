@@ -3,12 +3,16 @@ import {
   type Passage,
   backlinkSays,
   backlinkShown,
+  linkColumn,
   linkInsertion,
+  linkInsertionAt,
   linksTo,
   matchBacklinks,
   passagesIn,
+  pathsLinked,
   plainText,
   termsIn,
+  wordsBefore,
 } from "../src/lib/passage-match";
 import type { PageBacklink } from "../src/lib/tauri";
 
@@ -182,4 +186,44 @@ describe("links", () => {
     const passage: Passage = passagesIn("Text here. ^ab12")[0]!;
     expect(linkInsertion(passage, "Log")).toEqual({ from: 10, insert: " [[Log]]" });
   });
+});
+
+describe("a link put at the caret", () => {
+  const put = (marked: string) => {
+    const column = marked.indexOf("|");
+    const line = marked.replace("|", "");
+    const { from, insert } = linkInsertionAt(line, column, "Log");
+    return line.slice(0, from) + insert + line.slice(from);
+  };
+
+  it("takes a space on each side that needs one", () => {
+    expect(put("Sleep| comes late.")).toBe("Sleep [[Log]] comes late.");
+    expect(put("Sleep |comes late.")).toBe("Sleep [[Log]] comes late.");
+    expect(put("Sleep comes late|.")).toBe("Sleep comes late [[Log]].");
+    expect(put("(|)")).toBe("([[Log]])");
+    expect(put("|")).toBe("[[Log]]");
+  });
+
+  it("stays out of marks, ids, links and code", () => {
+    expect(put("|- [ ] Sleep")).toBe("- [ ] [[Log]] Sleep");
+    expect(put("|## Sleep")).toBe("## [[Log]] Sleep");
+    expect(put("Sleep ^ab|c123")).toBe("Sleep [[Log]] ^abc123");
+    expect(put("See [[Na|ps]] first")).toBe("See [[Naps]] [[Log]] first");
+    expect(put("Run `a |b` now")).toBe("Run `a b` [[Log]] now");
+    expect(linkColumn("- ", 0)).toBe(2);
+  });
+
+  it("is named by the words before it", () => {
+    expect(wordsBefore("- Sleep comes late", 7)).toBe("Sleep");
+    expect(wordsBefore("One two three four five six seven eight", 39)).toBe(
+      "… four five six seven eight",
+    );
+    expect(wordsBefore("- ", 2)).toBe("");
+  });
+});
+
+it("finds the notes a text links to", () => {
+  expect(
+    pathsLinked("a [[Log]] and [[Naps|n]]", ["/v/Log.md", "/v/Soil.md", "/v/Naps.md"]),
+  ).toEqual(["/v/Log.md", "/v/Naps.md"]);
 });

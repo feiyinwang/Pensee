@@ -2,7 +2,7 @@
 
 ## 2026-12-25
 
-- Backlinks now show beside the passage they are about. A small badge at the right of a paragraph or bullet says how many notes link here about it; click it to read them under the passage, with the words you share highlighted. **Insert** adds a link to that note at the end of the passage, and **Undo** takes it out. The badge under the title counts them all; click it to read every one, also those that match no passage. There, **Match by meaning too** downloads a small model that also pairs notes saying the same thing in other words, or in Chinese and English; your notes stay on your computer. Turn it off in Settings → Editor → **Backlinks beside passages**.
+- Backlinks now show beside the passage they are about. A small badge at the right of a paragraph or bullet says how many notes link here about it; click it to read them under the passage, with the words you share highlighted. Click where you want it in your text, then **Insert** puts a link to that note there; if you haven't clicked anywhere, it goes at the end of the passage. **Undo** takes it out. The small line under the title counts all backlinks; click it to read every one, also those that match no passage. There, **Match by meaning too** downloads a small model that also pairs notes saying the same thing in other words, or in Chinese and English; your notes stay on your computer. Turn it off in Settings → Editor → **Backlinks beside passages**.
 
 ## 2026-10-28
 

@@ -452,3 +452,52 @@ export function linkMeaningText(link: PageBacklink, pagePath: string): string {
 export function linkInsertion(passage: Passage, target: string): { from: number; insert: string } {
   return { from: passage.end, insert: ` [[${target}]]` };
 }
+
+/** What stands before a line's own words: indent, quote, item and heading marks. */
+const LINE_MARKS_RE = /^[\s>]*(?:(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?(?:#{1,6}[ \t]+)?/;
+/** Marks a link must not be put inside: links, embeds and inline code. */
+const WHOLE_RE = /!?\[\[[^\]]*\]\]|!?\[[^\]]*\]\([^)]*\)|`[^`]+`/g;
+
+/** The nearest column to `column` where a link reads as part of the line:
+ *  after its marks, before its ` ^id`, never inside another link or code. */
+export function linkColumn(line: string, column: number): number {
+  const id = BLOCK_ID_AT_END_RE.exec(line);
+  const last = id ? line.slice(0, id.index).trimEnd().length : line.length;
+  const first = Math.min(LINE_MARKS_RE.exec(line)![0].length, last);
+  const at = Math.max(first, Math.min(column, last));
+  for (const whole of line.matchAll(WHOLE_RE)) {
+    const end = whole.index + whole[0].length;
+    if (whole.index < at && at < end) return end;
+  }
+  return at;
+}
+
+/** The edit that links to a note at `column` of `line`, a space on each side
+ *  that needs one. `from` counts from the start of the line. */
+export function linkInsertionAt(
+  line: string,
+  column: number,
+  target: string,
+): { from: number; insert: string } {
+  const from = linkColumn(line, column);
+  const before = from > 0 && !/[\s([{“‘"'（「《]/.test(line[from - 1]!) ? " " : "";
+  const after = /^[\p{L}\p{N}[]/u.test(line.slice(from)) ? " " : "";
+  return { from, insert: `${before}[[${target}]]${after}` };
+}
+
+const NEAR_MAX = 28;
+
+/** The words of `line` just before `column`, for saying where that is. */
+export function wordsBefore(line: string, column: number): string {
+  const said = plainText(line.slice(0, column));
+  if (said.length <= NEAR_MAX) return said;
+  const cut = said.slice(-NEAR_MAX);
+  const space = cut.indexOf(" ");
+  return `… ${space === -1 ? cut : cut.slice(space + 1)}`;
+}
+
+/** Those of `paths` that `markdown` links to anywhere. */
+export function pathsLinked(markdown: string, paths: Iterable<string>): string[] {
+  const links = (markdown.match(WIKI_LINK_RE) ?? []).join(" ");
+  return links ? [...new Set(paths)].filter((path) => linksTo(links, path)) : [];
+}

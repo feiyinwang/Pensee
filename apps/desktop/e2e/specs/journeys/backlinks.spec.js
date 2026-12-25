@@ -1,6 +1,14 @@
 // Backlinks beside passages (docs/qa/user-journeys.md, BL).
 import { ok, strictEqual } from "node:assert";
-import { invoke, mouseClick, pressCmd, pressKey, waitForTitle, workspaceRoot } from "./_helpers.js";
+import {
+  caretAfter,
+  invoke,
+  mouseClick,
+  pressCmd,
+  pressKey,
+  waitForTitle,
+  workspaceRoot,
+} from "./_helpers.js";
 
 /** Open a note by its exact name through ⌘O. */
 async function openViaPalette(name) {
@@ -75,13 +83,13 @@ describe("Backlinks beside passages", () => {
     const got = await counts();
     strictEqual(Object.keys(got).length, 2, JSON.stringify(got));
     await waitForCount("堆肥", "1");
-    // One column at the right edge of the text, the note's total above it.
+    // One column at the right edge of the text.
     const rights = await browser.execute(() =>
       [...document.querySelectorAll(".wr-count-badge")]
         .filter((el) => el.offsetParent)
         .map((el) => Math.round(el.getBoundingClientRect().right)),
     );
-    strictEqual(rights.length, 3);
+    strictEqual(rights.length, 2);
     strictEqual(new Set(rights).size, 1, rights.join());
   });
 
@@ -108,6 +116,27 @@ describe("Backlinks beside passages", () => {
     await mouseClick(await $("button=Insert"));
     await browser.waitUntil(
       async () => (await readFile(garden)).includes("a deep bed [[Garden log]]\n- 堆肥"),
+      { timeout: 5_000, timeoutMsg: "the link never reached the file" },
+    );
+    await waitForCount("Tomatoes", "✓");
+    await mouseClick(await $("button=Undo"));
+    await browser.waitUntil(async () => (await readFile(garden)) === before, {
+      timeout: 5_000,
+      timeoutMsg: "Undo didn't leave the file as it was",
+    });
+    await waitForCount("Tomatoes", "1");
+  });
+
+  it("BL-07 Insert puts the link at the caret, Undo takes it out", async () => {
+    const before = await readFile(garden);
+    const where = () => $(".wr-passage-where").getText();
+    await mouseClick(await countOf("Tomatoes"));
+    ok((await where()).startsWith("Inserts at the end of this passage"), await where());
+    await caretAfter("Slugs come");
+    strictEqual(await where(), "Inserts at your cursor, after “Slugs come”");
+    await mouseClick(await $("button=Insert"));
+    await browser.waitUntil(
+      async () => (await readFile(garden)).includes("- Slugs come [[Garden log]] out after rain"),
       { timeout: 5_000, timeoutMsg: "the link never reached the file" },
     );
     await waitForCount("Tomatoes", "✓");

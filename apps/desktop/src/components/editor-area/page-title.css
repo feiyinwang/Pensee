@@ -45,17 +45,16 @@
   color: var(--text-muted);
 }
 
-/* The line under the title: the properties toggle at its left edge, the
-   backlinks badge at the right one, so a long title wraps the full width and
-   neither moves. */
+/* The line under the title: the properties and backlinks toggles. */
 .page-header-row {
   display: flex;
   align-items: center;
+  gap: 14px;
   height: 18px;
   margin-bottom: 8px;
 }
 
-/* Nothing but the badge: it stands in the space above the body. */
+/* Nothing but the backlinks: they stand in the space above the body. */
 .page-header-row[data-floating="true"] {
   margin-bottom: -18px;
 }
@@ -66,10 +65,4 @@
   gap: 4px;
   font-family: var(--ui-font);
   line-height: 1.15;
-}
-
-.page-header-backlinks {
-  display: flex;
-  margin-left: auto;
-  cursor: pointer;
 }

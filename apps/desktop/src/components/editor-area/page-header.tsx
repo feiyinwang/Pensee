@@ -7,10 +7,50 @@ import { PageTitle } from "./page-title";
 import { backlinksLabel } from "./passage-backlinks";
 import { useFrontmatterEntries } from "./use-frontmatter-entries";
 
+/** "4 properties ›": quiet text that folds out what it counts. */
+function HeaderToggle({
+  label,
+  open,
+  controls,
+  onToggle,
+}: {
+  label: string;
+  open: boolean;
+  controls: string;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-controls={controls}
+      onClick={onToggle}
+      className="page-header-toggle text-label text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
+    >
+      {label}
+      <svg
+        width="10"
+        height="10"
+        viewBox="0 0 10 10"
+        fill="none"
+        aria-hidden
+        className={open ? "rotate-90" : undefined}
+      >
+        <path
+          d="M3.5 2l3 3-3 3"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </button>
+  );
+}
+
 /**
- * The page's title with its properties folded behind a toggle right under it, at
- * the title's left edge ("4 properties ›"), and its backlinks behind a badge at
- * the right edge, above the badges of the passages they are about.
+ * The page's title with its properties and its backlinks folded behind toggles
+ * right under it, at the title's left edge ("4 properties ›  2 backlinks ›").
  * Closed by default so the title sits right above the body. A block with no
  * named property yet (just typed `---`) is always open: its focused key field
  * must be on screen.
@@ -38,42 +78,20 @@ export function PageHeader({ path, view }: { path: string; view: EditorView | nu
         // line they stand in the space above the body, so it doesn't move.
         <div className="page-header-row" data-floating={!showToggle && !showBacklinks}>
           {showToggle && (
-            <button
-              type="button"
-              aria-expanded={showPanel}
-              aria-controls={panelId}
-              onClick={() => setOpen((value) => !value)}
-              className="page-header-toggle text-label text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
-            >
-              {count === 1 ? "1 property" : `${count} properties`}
-              <svg
-                width="10"
-                height="10"
-                viewBox="0 0 10 10"
-                fill="none"
-                aria-hidden
-                className={showPanel ? "rotate-90" : undefined}
-              >
-                <path
-                  d="M3.5 2l3 3-3 3"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </button>
+            <HeaderToggle
+              label={count === 1 ? "1 property" : `${count} properties`}
+              open={showPanel}
+              controls={panelId}
+              onToggle={() => setOpen((value) => !value)}
+            />
           )}
           {linked && (
-            <button
-              type="button"
-              aria-expanded={showBacklinks}
-              aria-controls={backlinksId}
-              onClick={() => setBacklinksOpenFor(showBacklinks ? null : path)}
-              className="page-header-backlinks"
-            >
-              <span className="wr-count-badge">{linked}</span>
-            </button>
+            <HeaderToggle
+              label={linked}
+              open={showBacklinks}
+              controls={backlinksId}
+              onToggle={() => setBacklinksOpenFor(showBacklinks ? null : path)}
+            />
           )}
         </div>
       )}

@@ -15,8 +15,6 @@
   user-select: none;
 }
 
-/* The one badge for backlinks: beside a passage, and the note's total under
-   its title. */
 .wr-count-badge {
   display: inline-flex;
   align-items: center;
@@ -39,7 +37,7 @@
     color var(--motion-hover) var(--ease-hover);
 }
 
-:is(.cm-passage-links, .page-header-backlinks):hover .wr-count-badge,
+.cm-passage-links:hover .wr-count-badge,
 [aria-expanded="true"] > .wr-count-badge {
   background: color-mix(in oklab, var(--accent) 22%, transparent);
   color: var(--text-primary);
@@ -155,6 +153,15 @@
 
 .wr-passage-reason {
   flex: none;
+}
+
+/* Where Insert puts a link. */
+.wr-passage-where {
+  margin: 0;
+  padding: 2px 14px 4px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-label);
+  line-height: 22px;
 }
 
 .wr-passage-act {

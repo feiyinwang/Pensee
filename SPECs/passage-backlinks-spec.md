@@ -6,15 +6,23 @@ People read backlinks to check which of them are about which part of the text, a
 
 ## Behaviour
 
-- A passage is a paragraph, a quote or one list item. When other notes link to this one about it, a small badge stands at the right edge of the text, on its last line: the number of notes not linked from the passage yet, or ✓ when every one is.
+- A passage is a paragraph, a quote or one list item. When other notes link to this one about it, a small badge stands at the right edge of the text, on its last line: the number of notes this one doesn't link to yet, or ✓ when it links to every one.
 - Clicking the count opens the backlinks under the passage, in a grey tray with a card per linking note: what the line says, under it the note's name (opens it) and the headings and items the line sits under, and the button at the right. The words the passage and the backlink share are washed in ink on both sides, never in a colour. Escape, or the count again, closes it. One list is open at a time.
-- **Insert** adds `[[Note]]` after the passage's last word, before any ` ^id`, and the button becomes **Undo**. ⌘Z works too. A link that was already in the passage reads **Linked**: taking out what the writer typed is not this button's job.
-- The note's total ("3 backlinks", by linking note) is a badge at the right edge under the title, above the column of counts. Clicking it lists every backlink there, those that match no passage too. It arrives without moving the text. A note nothing links to shows nothing.
+- **Insert** adds `[[Note]]` where the caret was put: in this passage before the list opened, or anywhere while it is open. With no such caret it goes after the passage's last word, before any ` ^id`. The last line of the tray says which ("Inserts at your cursor, after “Slugs come”"). The link gets a space on each side that needs one, stays out of list marks, ids, code and other links, and the caret moves on behind it. The button becomes **Undo**, wherever the link went; ⌘Z works too. A link that was already in the passage reads **Linked**: taking out what the writer typed is not this button's job.
+- The note's total ("3 backlinks ›", by linking note) is quiet text under the title, after the properties. Clicking it lists every backlink there, those that match no passage too; it only lists them, with no **Insert**. It arrives without moving the text. A note nothing links to shows nothing.
 - Settings → Editor → **Backlinks beside passages** turns it off.
 
 ### Why the count isn't in the left margin
 
 The first design had it there, in the slot of the H1–H6 labels. The block grip's chip stands in the same 24px on hover, and the margin is 24–64px wide (32px in columns), so there is no second slot. The user pointed it out on 2026-12-25. It then stood after the passage's last word, and the user asked for a badge on the right (2026-12-25): one column to run the eye down. It floats inside the text column, so a full last line pushes it to the line below rather than under it.
+
+### Why Insert goes to the caret
+
+It first always added the link at the end of the passage. In a real vault half the links stand alone on their line and the rest are spread over the start, middle and end of one, so no fixed place is right; the user picked "put the caret first, then Insert" from a clickable prototype (2026-12-25). A caret left somewhere else before the list opened doesn't count: the link would land out of sight.
+
+### Why the total is quiet
+
+It was a badge for a few hours (2026-12-25). The user found the list of all backlinks of little use: most of its lines are only the link, and it repeats links they made themselves. It stays because most notes have no other place that shows their backlinks.
 
 ### Why the total isn't under the note
 
