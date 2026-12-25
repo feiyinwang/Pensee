@@ -1,15 +1,6 @@
 // Backlinks beside passages (docs/qa/user-journeys.md, BL).
 import { ok, strictEqual } from "node:assert";
-import { readFileSync, writeFileSync } from "node:fs";
-import {
-  invoke,
-  mouseClick,
-  pressCmd,
-  pressKey,
-  typeInEditor,
-  waitForTitle,
-  workspaceRoot,
-} from "./_helpers.js";
+import { invoke, mouseClick, pressCmd, pressKey, waitForTitle, workspaceRoot } from "./_helpers.js";
 
 /** Open a note by its exact name through ⌘O. */
 async function openViaPalette(name) {
@@ -84,6 +75,14 @@ describe("Backlinks beside passages", () => {
     const got = await counts();
     strictEqual(Object.keys(got).length, 2, JSON.stringify(got));
     await waitForCount("堆肥", "1");
+    // One column at the right edge of the text, the note's total above it.
+    const rights = await browser.execute(() =>
+      [...document.querySelectorAll(".wr-count-badge")]
+        .filter((el) => el.offsetParent)
+        .map((el) => Math.round(el.getBoundingClientRect().right)),
+    );
+    strictEqual(rights.length, 3);
+    strictEqual(new Set(rights).size, 1, rights.join());
   });
 
   it("BL-02 a count opens its backlinks, and Escape closes them", async () => {
@@ -120,44 +119,28 @@ describe("Backlinks beside passages", () => {
     await waitForCount("Tomatoes", "1");
   });
 
-  it("BL-04 the backlinks about no passage are listed under the note", async () => {
-    const toggle = await $("button=1 backlink matches no passage");
-    await toggle.waitForExist({ timeout: 5_000 });
-    await mouseClick(toggle);
-    const foot = await $(".cm-passage-foot");
-    await browser.waitUntil(async () => (await foot.getText()).includes("Errands"));
-    ok((await foot.getText()).includes("Ask about the fence"));
-    await mouseClick(await $("button=1 backlink matches no passage"));
-  });
-
-  it("BL-07 typing at the end of a note goes above the backlinks listed under it", async () => {
-    const before = await readFile(garden);
-    await $("button=1 backlink matches no passage").waitForExist({ timeout: 5_000 });
-    // A click in the empty space right of the last words, as a hand does it.
-    await browser.execute(() => {
-      const line = [...document.querySelectorAll(".cm-line")].find(
-        (el) => el.offsetParent && el.textContent.includes("Slugs"),
+  it("BL-04 every backlink is listed under the title, those about no passage too", async () => {
+    /** Where the first line of the body stands. */
+    const bodyTop = () =>
+      browser.execute(
+        () =>
+          [...document.querySelectorAll(".cm-line")]
+            .find((el) => el.offsetParent)
+            .getBoundingClientRect().top,
       );
-      const box = line.getBoundingClientRect();
-      const point = {
-        bubbles: true,
-        cancelable: true,
-        button: 0,
-        detail: 1,
-        clientX: box.right - 4,
-        clientY: box.top + box.height / 2,
-      };
-      for (const type of ["mousedown", "mouseup", "click"]) {
-        line.dispatchEvent(new MouseEvent(type, point));
-      }
-    });
-    await typeInEditor(" at night", { atEnd: false });
-    await browser.waitUntil(
-      async () => (await readFile(garden)).includes("- Slugs come out after rain at night"),
-      { timeout: 5_000, timeoutMsg: "the words never reached the file" },
-    );
-    await $("button=1 backlink matches no passage").waitForExist({ timeout: 5_000 });
-    await invoke("write_file", { path: garden, content: before });
+    const total = await $("button=2 backlinks");
+    await total.waitForExist({ timeout: 5_000 });
+    const closed = await bodyTop();
+    await mouseClick(total);
+    const list = await $(".wr-page-backlinks");
+    await list.waitForExist({ timeout: 2_000 });
+    const text = await list.getText();
+    ok(text.includes("Garden log") && text.includes("south wall"), text);
+    ok(text.includes("Errands") && text.includes("Ask about the fence"), text);
+    ok(text.includes("1 matches no passage"), text);
+    await mouseClick(await $("button=2 backlinks"));
+    await list.waitForExist({ reverse: true, timeout: 2_000 });
+    strictEqual(await bodyTop(), closed);
   });
 
   it("BL-05 the setting turns the counts off and on", async () => {
@@ -182,66 +165,5 @@ describe("Backlinks beside passages", () => {
     });
     await flip();
     await waitForCount("Tomatoes", "1");
-  });
-
-  it("BL-08 backlinks that arrive after ⌘↓ leave the page at its bottom", async () => {
-    // The one note that links to Long essay, changed from outside the app.
-    const hub = garden.replace("Garden.md", "Pinch hub.md");
-    const linked = readFileSync(hub, "utf8");
-    /** How far the page is from its bottom. The nudge makes CodeMirror measure:
-     *  the hidden e2e window runs no frames (qa-checklist harness notes). */
-    const fromBottom = (nudge) =>
-      browser.execute((by) => {
-        const scope = document.querySelector("[data-column-tab][data-focused]") ?? document;
-        const editor = [...scope.querySelectorAll(".cm-editor")].find((el) => el.offsetParent);
-        let scroller = editor.parentElement;
-        while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) {
-          scroller = scroller.parentElement;
-        }
-        scroller.scrollTop += by;
-        return {
-          left: scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop,
-          foot: editor.querySelector(".cm-passage-foot") !== null,
-        };
-      }, nudge);
-    const waitForBottom = async (foot, timeoutMsg) => {
-      let step = -1;
-      let seen = null;
-      await browser
-        .waitUntil(
-          async () => {
-            await fromBottom(step);
-            step = -step;
-            await browser.pause(150);
-            seen = await fromBottom(0);
-            return seen.left < 2 && seen.foot === foot;
-          },
-          { timeout: 8_000, interval: 100 },
-        )
-        .catch(() => {
-          throw new Error(`${timeoutMsg}: ${JSON.stringify(seen)}`);
-        });
-    };
-
-    try {
-      writeFileSync(hub, linked.replace("[[Long essay]]", "Long essay"));
-      await openViaPalette("Long essay");
-      await browser.pause(1_500);
-      await typeInEditor("", { atEnd: false });
-      await pressCmd("ArrowDown", { inFocus: true });
-      await waitForBottom(false, "⌘↓ did not reach the bottom of the page");
-      // CodeMirror sets the caret again, where it is, when it reads it back
-      // from a page it has just drawn.
-      await browser.execute(() => {
-        const scope = document.querySelector("[data-column-tab][data-focused]") ?? document;
-        const content = [...scope.querySelectorAll(".cm-content")].find((el) => el.offsetParent);
-        const view = content.cmTile.root.view;
-        view.dispatch({ selection: view.state.selection });
-      });
-      writeFileSync(hub, linked);
-      await waitForBottom(true, "the backlinks pushed the page off its bottom");
-    } finally {
-      writeFileSync(hub, linked);
-    }
   });
 });

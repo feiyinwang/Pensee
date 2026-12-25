@@ -4,16 +4,13 @@ import { findOuterScroller } from "./editor-scroll";
 
 const toEdge = StateEffect.define<"top" | "bottom">();
 
-// Which edge the caret was last taken to, by ⌘↑ / ⌘↓; any other caret move or
-// edit clears it, so the scroll handler only takes those over. The same caret
-// set again is no move: CodeMirror does that when it reads the caret back from
-// a page it has just drawn, often right after ⌘↓ in a note that just opened.
+// Which edge the latest transaction went to, if it was ⌘↑ / ⌘↓; any other
+// caret move or edit clears it, so the scroll handler only takes those over.
 const edgeIntent = StateField.define<"top" | "bottom" | null>({
   create: () => null,
   update: (value, tr) => {
     for (const effect of tr.effects) if (effect.is(toEdge)) return effect.value;
-    const moved = tr.newSelection.main.head !== tr.startState.selection.main.head;
-    return moved || tr.docChanged ? null : value;
+    return tr.selection || tr.docChanged ? null : value;
   },
 });
 
@@ -52,17 +49,6 @@ const edgeScrollHandler = EditorView.scrollHandler.of((view, range) => {
   scroller.scrollTo({ top, behavior: "auto" });
   return true;
 });
-
-/** For something about to be drawn below the text: the effects that keep a page
- *  ⌘↓ took to its bottom there. None once the reader has scrolled away. */
-export function stayAtPageBottom(view: EditorView): StateEffect<unknown>[] {
-  if (view.state.field(edgeIntent, false) !== "bottom") return [];
-  const scroller = findOuterScroller(view.dom);
-  if (!scroller) return [];
-  const left = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
-  if (left >= 2) return [];
-  return [toEdge.of("bottom"), EditorView.scrollIntoView(view.state.doc.length)];
-}
 
 /** ⌘↑ / ⌘↓ (Ctrl+Home / Ctrl+End elsewhere): the top or bottom of the page. */
 export const pageEdgeKeys = [

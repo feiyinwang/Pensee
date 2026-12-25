@@ -24,6 +24,7 @@ import { getWorkspaceRoot } from "@/hooks/workspace-api";
 import { blockLinkPage } from "@/lib/block-refs";
 import { getFileStem } from "@/lib/paths";
 import {
+  MEANING_PASSAGES_MIN,
   type Match,
   type MatchKind,
   type Passage,
@@ -34,22 +35,25 @@ import {
   matchBacklinks,
   passageMeaningText,
   passagesIn,
+  plainText,
   termsIn,
 } from "@/lib/passage-match";
 import { canonicalWikiTarget } from "@/lib/wiki-links";
 import { useSettingsStore } from "@/stores/settings-store";
 import { showEditorNotice } from "./editor-notice-store";
 import { isInHiddenTab, tabColumnOf } from "./hidden-tab";
-import { stayAtPageBottom } from "./page-edge-keys";
 import "./passage-backlinks.css";
 
 // Backlinks beside the passage they are about (SPECs/passage-backlinks-spec.md):
-// a count at the end of each passage other notes link to this one about. A
-// click opens them under the passage, where each can be added as a link.
+// a count at the right of each passage other notes link to this one about. A
+// click opens them under the passage, where each can be added as a link. All of
+// them, with those about no passage, are in the list under the title
+// (`page-backlinks.tsx`), which draws from the same state.
 //
-// The count stands at the end of the passage, not in the left margin: that
-// margin holds the block grip and the H1–H6 labels, and at 24–64px it has no
-// room for a second box beside them.
+// The count stands at the right edge of the text, on the passage's last line.
+// The left margin holds the block grip and the H1–H6 labels, and at 24–64px it
+// has no room for a second box beside them; the right one is clipped
+// (prosemark-theme.css).
 
 /** The note this editor shows. */
 const pagePathFacet = Facet.define<() => string, () => string>({
@@ -68,13 +72,14 @@ interface Placed {
 
 export interface PassageBacklinks {
   placed: readonly Placed[];
-  /** Backlinks no passage is clearly about, listed under the note. */
+  /** Backlinks no passage is clearly about: only the list under the title has
+   *  them. */
   unmatched: readonly PageBacklink[];
   /** Size of the meaning model when it could be downloaded, else null. */
   offer: number | null;
 }
 
-type OpenList = { from: number } | "foot" | null;
+type OpenList = { from: number } | null;
 
 interface FieldValue extends PassageBacklinks {
   open: OpenList;
@@ -109,7 +114,7 @@ function updateValue(value: FieldValue, tr: Transaction): FieldValue {
     for (const group of value.placed) {
       const from = tr.changes.mapPos(group.from, 1);
       const to = tr.changes.mapPos(group.to, 1);
-      const isOpen = open !== null && open !== "foot" && open.from === group.from;
+      const isOpen = open !== null && open.from === group.from;
       if (from < to) placed.push({ ...group, from, to });
       if (isOpen) open = from < to ? { from } : null;
     }
@@ -174,11 +179,10 @@ function rowsOf(
         (row = { path: link.path, kind, lines: [], action: action(link.path) }),
       );
     }
-    row.lines.push({
-      above: link.above.join(" › "),
-      says: backlinkShown(link, pageStem),
-      terms,
-    });
+    // A line that is only the link says what it hangs from: not said twice.
+    const says = backlinkShown(link, pageStem);
+    const above = link.above.filter((place) => plainText(place, pageStem) !== says);
+    row.lines.push({ above: above.join(" › "), says, terms });
   }
   return [...byPath.values()];
 }
@@ -194,7 +198,7 @@ function decorate(state: EditorState, value: FieldValue): DecorationSet {
       return value.added.has(path) ? "undo" : "linked";
     });
     const left = rows.filter((row) => row.action === "insert").length;
-    const open = value.open !== null && value.open !== "foot" && value.open.from === from;
+    const open = value.open?.from === from;
     out.push(Decoration.widget({ widget: new CountWidget(left, open), side: 1 }).range(to));
     if (!open) continue;
     out.push(Decoration.widget({ widget: new ListWidget(rows), side: 2, block: true }).range(to));
@@ -202,26 +206,6 @@ function decorate(state: EditorState, value: FieldValue): DecorationSet {
     for (const { from: a, to: b } of mergedHits(text, shared)) {
       out.push(sharedWord.range(from + a, from + b));
     }
-  }
-  if (value.unmatched.length) {
-    const rows = rowsOf(
-      value.unmatched.map((link) => ({ link, kind: null, terms: [] })),
-      stem,
-      () => null,
-    );
-    out.push(
-      Decoration.widget({
-        widget: new FootWidget(
-          rows,
-          value.unmatched.length,
-          value.open === "foot",
-          value.offer,
-          value.progress,
-        ),
-        side: 3,
-        block: true,
-      }).range(state.doc.length),
-    );
   }
   return Decoration.set(out, true);
 }
@@ -289,10 +273,11 @@ class CountWidget extends WidgetType {
   }
 
   toDOM(view: EditorView): HTMLElement {
-    const node = button("cm-passage-links", this.left ? String(this.left) : "✓", () => {
+    const node = button("cm-passage-links", "", () => {
       const from = placedAt(view, view.posAtDOM(node));
       if (from !== null) view.dispatch({ effects: openBacklinks.of(this.open ? null : { from }) });
     });
+    node.append(el("span", "wr-count-badge", this.left ? String(this.left) : "✓"));
     node.setAttribute("aria-expanded", String(this.open));
     const label = this.left ? `${notes(this.left)} about this` : "Every backlink here is linked";
     node.setAttribute("aria-label", label);
@@ -412,66 +397,64 @@ class ListWidget extends WidgetType {
   }
 }
 
-class FootWidget extends WidgetType {
-  private readonly key: string;
+/* -------------------------------------------------- the list under the title */
 
-  constructor(
-    readonly rows: readonly Row[],
-    readonly count: number,
-    readonly open: boolean,
-    readonly offer: number | null,
-    readonly progress: number | null,
-  ) {
-    super();
-    this.key = JSON.stringify([rows, count, open, offer, progress]);
-  }
+const listeners = new WeakMap<EditorView, Set<() => void>>();
 
-  eq(other: FootWidget): boolean {
-    return this.key === other.key;
-  }
+/** Calls `changed` when the backlinks of the note in `view` do. */
+export function watchBacklinks(view: EditorView, changed: () => void): () => void {
+  const set = listeners.get(view) ?? new Set();
+  listeners.set(view, set.add(changed));
+  return () => void set.delete(changed);
+}
 
-  toDOM(view: EditorView): HTMLElement {
-    const node = el("div", "cm-passage-foot");
-    this.fill(node, view);
-    return node;
-  }
+export type PageBacklinks = Omit<FieldValue, "open" | "added">;
 
-  updateDOM(node: HTMLElement, view: EditorView): boolean {
-    node.replaceChildren();
-    this.fill(node, view);
-    view.requestMeasure();
-    return true;
-  }
+export function backlinksIn(view: EditorView | null): PageBacklinks {
+  return view?.state.field(passageBacklinksField, false)?.value ?? EMPTY;
+}
 
-  private fill(node: HTMLElement, view: EditorView) {
-    const head = el("div", "wr-passage-foot-head");
-    const verb = this.count === 1 ? "matches" : "match";
-    const toggle = button("wr-passage-foot-toggle", `${notes(this.count)} ${verb} no passage`, () =>
-      view.dispatch({ effects: openBacklinks.of(this.open ? null : "foot") }),
-    );
-    toggle.setAttribute("aria-expanded", String(this.open));
-    head.append(toggle);
-    if (this.progress !== null) {
-      head.append(
-        el("span", "wr-passage-reason", `Downloading ${Math.round(this.progress * 100)}%`),
-      );
-    } else if (this.offer !== null) {
-      const mb = Math.round(this.offer / 1_000_000);
-      const offer = button("wr-passage-act", "Match by meaning too", () => void getModel(view));
-      offer.title = `Downloads a ${mb} MB model once. Your notes stay on this computer.`;
-      head.append(offer, el("span", "wr-passage-reason", `${mb} MB, once`));
-    }
-    node.append(head);
-    if (this.open) node.append(...this.rows.map((row) => rowElement(row)));
-  }
+/** Every backlink of the note, in the note's order, then those about no
+ *  passage. */
+function allMatches({ placed, unmatched }: PageBacklinks): Match[] {
+  return [
+    ...placed.flatMap((group) => group.matches),
+    ...unmatched.map((link) => ({ link, passage: null, kind: null, terms: [] })),
+  ];
+}
 
-  get estimatedHeight(): number {
-    return 48 + (this.open ? this.rows.length * 80 : 0);
-  }
+/** "3 backlinks", by linking note; null when there are none. */
+export function backlinksLabel(value: PageBacklinks): string | null {
+  const count = new Set(allMatches(value).map((m) => m.link.path)).size;
+  return count ? notes(count) : null;
+}
 
-  ignoreEvent(): boolean {
-    return true;
+/** Fills `node` with every backlink of the note at `path`. */
+export function drawBacklinks(
+  node: HTMLElement,
+  view: EditorView,
+  path: string,
+  value: PageBacklinks,
+): void {
+  const tray = el("div", "wr-passage-tray");
+  const rows = rowsOf(allMatches(value), getFileStem(path), () => null);
+  tray.append(...rows.map((row) => rowElement(row)));
+  node.replaceChildren(tray);
+
+  const { offer, progress } = value;
+  if (progress === null && offer === null) return;
+  const foot = el("div", "wr-page-backlinks-foot");
+  const count = new Set(value.unmatched.map((link) => link.path)).size;
+  foot.append(el("span", "", `${count} ${count === 1 ? "matches" : "match"} no passage`));
+  if (progress !== null) {
+    foot.append(el("span", "", `Downloading ${Math.round(progress * 100)}%`));
+  } else if (offer !== null) {
+    const mb = Math.round(offer / 1_000_000);
+    const get = button("wr-passage-act", "Match by meaning too", () => void getModel(view));
+    get.title = `Downloads a ${mb} MB model once. Your notes stay on this computer.`;
+    foot.append(get, el("span", "", `${mb} MB, once`));
   }
+  node.append(foot);
 }
 
 /* --------------------------------------------------- adding a link, and not */
@@ -637,6 +620,10 @@ class PassageBacklinksPlugin {
   }
 
   update(update: ViewUpdate) {
+    const before = update.startState.field(passageBacklinksField).value;
+    if (before !== update.state.field(passageBacklinksField).value) {
+      for (const changed of listeners.get(this.view) ?? []) changed();
+    }
     if (update.transactions.some((tr) => tr.isUserEvent("pensee.swap"))) {
       this.links = [];
       this.path = "";
@@ -720,8 +707,9 @@ class PassageBacklinksPlugin {
     try {
       const { installed, bytes } = await meaningModel();
       if (busy() || view.state.doc !== text) return;
-      this.show(passages, matches, installed ? null : bytes);
-      if (!installed || passages.length > MEANING_PASSAGES_MAX) return;
+      const canPlace = passages.length >= MEANING_PASSAGES_MIN;
+      this.show(passages, matches, installed || !canPlace ? null : bytes);
+      if (!installed || !canPlace || passages.length > MEANING_PASSAGES_MAX) return;
       const scores = await tauri.closeInMeaning(
         passages.map(passageMeaningText),
         left.map((j) => linkMeaningText(links[j]!, path)),
@@ -756,10 +744,7 @@ class PassageBacklinksPlugin {
       JSON.stringify([value.placed, value.unmatched, value.offer]);
     if (!same) {
       this.view.dispatch({
-        effects: [
-          setPassageBacklinks.of({ placed, unmatched, offer }),
-          ...stayAtPageBottom(this.view),
-        ],
+        effects: setPassageBacklinks.of({ placed, unmatched, offer }),
       });
     }
   }

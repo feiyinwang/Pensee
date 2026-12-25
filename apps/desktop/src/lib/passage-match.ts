@@ -273,7 +273,7 @@ const CONTEXT_WEIGHT = 0.4;
 const MEANING_MIN = 0.25;
 const MEANING_LEAD = 0.05;
 /** Too few passages to tell "close" from "about the same subject". */
-const MEANING_PASSAGES_MIN = 3;
+export const MEANING_PASSAGES_MIN = 3;
 
 export function matchBacklinks(
   passages: readonly Passage[],

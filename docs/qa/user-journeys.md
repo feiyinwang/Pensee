@@ -184,22 +184,21 @@ link previews.
 
 ## Backlinks beside passages — BL
 
-**Feature:** A count at the end of each passage says how many notes link here
+**Feature:** A badge at the right of each passage says how many notes link here
 about it. Opening it lists them under the passage, where one click links to the
-note they come from; the ones about no passage are listed under the note.
+note they come from; the total under the title lists them all, those about no
+passage too.
 **Spec:** SPECs/passage-backlinks-spec.md
-**Code:** `src/components/editor-area/` (passage-backlinks.ts, passage-backlinks.css), `src/lib/passage-match.ts`, `src-tauri/src/commands/backlinks.rs`, `src-tauri/src/commands/meaning.rs`, `src-tauri/src/commands/search.rs` (own_lines, LINE_INDEX)
+**Code:** `src/components/editor-area/` (passage-backlinks.ts, passage-backlinks.css, page-backlinks.tsx, page-header.tsx), `src/lib/passage-match.ts`, `src-tauri/src/commands/backlinks.rs`, `src-tauri/src/commands/meaning.rs`, `src-tauri/src/commands/search.rs` (own_lines, LINE_INDEX)
 
-| ID    | Journey                                                                                          | Expected                                                                                                              | Check           |
-| ----- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- | --------------- |
-| BL-01 | ★ Open a note other notes link to                                                                | The passage about tomatoes ends with **1**, the one about 堆肥 with **1**; the others have no count                   | auto: backlinks |
-| BL-02 | Click a count                                                                                    | The linking note's name and line show under the passage, the shared words washed on both sides; Escape closes it      | auto: backlinks |
-| BL-03 | **Insert** in an open list, then **Undo**                                                        | `[[Garden log]]` lands after the passage's last word, on disk too, and the count reads ✓; Undo takes exactly that out | auto: backlinks |
-| BL-04 | Click "1 backlink matches no passage" under the note                                             | The backlink about no passage is listed with its note's name                                                          | auto: backlinks |
-| BL-05 | Turn off Settings → Editor → Backlinks beside passages                                           | The counts go; turning it on brings them back                                                                         | auto: backlinks |
-| BL-06 | **Match by meaning too**, on a note with an unmatched backlink that says the same in other words | The download counts up in %; then that backlink has moved to its passage, "Close in meaning"                          | you             |
-| BL-07 | Click after the last words of a note with backlinks listed under it, and type                    | The words land in the note, above the list                                                                            | auto: backlinks |
-| BL-08 | In a long note, ⌘↓ before the backlinks under it have shown                                      | The page ends at its very bottom, with the backlinks in view                                                          | auto: backlinks |
+| ID    | Journey                                                                                          | Expected                                                                                                                                                                     | Check           |
+| ----- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| BL-01 | ★ Open a note other notes link to                                                                | A badge at the right edge of the text reads **1** beside the passage about tomatoes and **1** beside the one about 堆肥; the others have none; the total above them lines up | auto: backlinks |
+| BL-02 | Click a count                                                                                    | The linking note's name and line show under the passage, the shared words washed on both sides; Escape closes it                                                             | auto: backlinks |
+| BL-03 | **Insert** in an open list, then **Undo**                                                        | `[[Garden log]]` lands after the passage's last word, on disk too, and the count reads ✓; Undo takes exactly that out                                                        | auto: backlinks |
+| BL-04 | Click the badge "2 backlinks" under the title                                                    | Every backlink is listed there, the one about no passage too; clicking again closes it and the text is where it was                                                          | auto: backlinks |
+| BL-05 | Turn off Settings → Editor → Backlinks beside passages                                           | The counts go; turning it on brings them back                                                                                                                                | auto: backlinks |
+| BL-06 | **Match by meaning too**, on a note with an unmatched backlink that says the same in other words | The download counts up in %; then that backlink has moved to its passage, "Close in meaning"                                                                                 | you             |
 
 ## Blocks — BLK
 

@@ -1,16 +1,28 @@
 /* Backlinks beside the passage they are about (`passage-backlinks.ts`). Ink
    only, like the block count next to them (block-embed.css). */
 
+/* As tall as the line it stands on, so the badge in it is centred on the text
+   and the target is larger than it looks. */
 .cm-passage-links {
+  float: right;
+  display: flex;
+  align-items: center;
+  height: 1lh;
+  /* List lines hang their bullet with a negative indent; don't inherit it. */
+  text-indent: 0;
+  padding: 0 0 0 12px;
+  cursor: pointer;
+  user-select: none;
+}
+
+/* The one badge for backlinks: beside a passage, and the note's total under
+   its title. */
+.wr-count-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  position: relative;
   min-width: 20px;
   height: 18px;
-  /* List lines hang their bullet with a negative indent; don't inherit it. */
-  text-indent: 0;
-  margin-left: 6px;
   padding: 0 6px;
   border-radius: var(--radius-menu);
   background: color-mix(in oklab, var(--accent) 9%, transparent);
@@ -21,23 +33,14 @@
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
   line-height: 1;
-  vertical-align: 2px;
-  cursor: pointer;
-  user-select: none;
+  white-space: nowrap;
   transition:
     background-color var(--motion-hover) var(--ease-hover),
     color var(--motion-hover) var(--ease-hover);
 }
 
-/* A larger target than the pill looks. */
-.cm-passage-links::after {
-  content: "";
-  position: absolute;
-  inset: -6px -4px;
-}
-
-.cm-passage-links:hover,
-.cm-passage-links[aria-expanded="true"] {
+:is(.cm-passage-links, .page-header-backlinks):hover .wr-count-badge,
+[aria-expanded="true"] > .wr-count-badge {
   background: color-mix(in oklab, var(--accent) 22%, transparent);
   color: var(--text-primary);
 }
@@ -52,7 +55,7 @@
 }
 
 .cm-passage-list,
-.cm-passage-foot {
+.wr-page-backlinks {
   color: var(--color-text-primary);
   font-family: var(--font-ui);
   letter-spacing: 0;
@@ -176,33 +179,30 @@ button.wr-passage-act:hover {
   background: var(--color-bg-hover);
 }
 
-/* Under the note: a rule, the count, and the notes as a plain list. */
-.cm-passage-foot {
-  padding-top: 32px;
+/* The list under the title: every backlink of the note. */
+.wr-page-backlinks {
+  padding-block: 4px 12px;
 }
 
-.wr-passage-foot-head {
+/* A page many notes link to must not push its own text out of sight. */
+.wr-page-backlinks .wr-passage-tray {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.wr-page-backlinks .wr-passage-row {
+  flex: none;
+}
+
+.wr-page-backlinks-foot {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  padding-top: 14px;
-  border-top: 1px solid var(--color-border-default);
-}
-
-.wr-passage-foot-toggle {
+  padding: 10px 8px 0;
   color: var(--color-text-muted);
   font-size: var(--font-size-label);
   line-height: 24px;
-  cursor: pointer;
-}
-
-.wr-passage-foot-toggle:hover {
-  color: var(--color-text-primary);
-}
-
-.cm-passage-foot .wr-passage-row {
-  padding-top: 10px;
 }
 
 @media (prefers-reduced-motion: reduce) {
