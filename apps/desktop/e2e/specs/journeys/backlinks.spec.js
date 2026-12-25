@@ -230,6 +230,14 @@ describe("Backlinks beside passages", () => {
       await typeInEditor("", { atEnd: false });
       await pressCmd("ArrowDown", { inFocus: true });
       await waitForBottom(false, "⌘↓ did not reach the bottom of the page");
+      // CodeMirror sets the caret again, where it is, when it reads it back
+      // from a page it has just drawn.
+      await browser.execute(() => {
+        const scope = document.querySelector("[data-column-tab][data-focused]") ?? document;
+        const content = [...scope.querySelectorAll(".cm-content")].find((el) => el.offsetParent);
+        const view = content.cmTile.root.view;
+        view.dispatch({ selection: view.state.selection });
+      });
       writeFileSync(hub, linked);
       await waitForBottom(true, "the backlinks pushed the page off its bottom");
     } finally {

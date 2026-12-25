@@ -4,13 +4,16 @@ import { findOuterScroller } from "./editor-scroll";
 
 const toEdge = StateEffect.define<"top" | "bottom">();
 
-// Which edge the latest transaction went to, if it was ⌘↑ / ⌘↓; any other
-// caret move or edit clears it, so the scroll handler only takes those over.
+// Which edge the caret was last taken to, by ⌘↑ / ⌘↓; any other caret move or
+// edit clears it, so the scroll handler only takes those over. The same caret
+// set again is no move: CodeMirror does that when it reads the caret back from
+// a page it has just drawn, often right after ⌘↓ in a note that just opened.
 const edgeIntent = StateField.define<"top" | "bottom" | null>({
   create: () => null,
   update: (value, tr) => {
     for (const effect of tr.effects) if (effect.is(toEdge)) return effect.value;
-    return tr.selection || tr.docChanged ? null : value;
+    const moved = tr.newSelection.main.head !== tr.startState.selection.main.head;
+    return moved || tr.docChanged ? null : value;
   },
 });
 
