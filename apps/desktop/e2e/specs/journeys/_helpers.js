@@ -135,7 +135,9 @@ export async function typeInEditor(text, { atEnd = true } = {}) {
       editor.focus();
       if (toEnd) {
         const range = document.createRange();
-        range.selectNodeContents(editor.lastElementChild ?? editor);
+        // The last line, not the last child: backlinks can stand below the text.
+        const lines = editor.querySelectorAll(":scope > .cm-line");
+        range.selectNodeContents(lines[lines.length - 1] ?? editor);
         range.collapse(false);
         const selection = window.getSelection();
         selection.removeAllRanges();

@@ -29,6 +29,7 @@ import { linkChips, linkPreviews } from "./link-preview";
 import { emptyHeadingKeymap, markdownFormatting } from "./markdown-formatting";
 import { pageEdgeKeys } from "./page-edge-keys";
 import { pageTitleArrowUp } from "./page-title";
+import { passageBacklinks } from "./passage-backlinks";
 import { paragraphSelection } from "./paragraph-selection";
 import { mathDecorations } from "./math-decorations";
 import { mermaidDecorations } from "./mermaid-decorations";
@@ -171,6 +172,7 @@ export function createEditorExtensions(
     wikiLinkExtension(getFilePath, isDisposed),
     wikiPagesExtension(getFilePath, isDisposed),
     wikiLinkPreview(getFilePath),
+    passageBacklinks(getFilePath),
     markdownFormatting,
     emptyHeadingKeymap,
     pageTitleArrowUp,

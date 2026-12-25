@@ -82,7 +82,8 @@ from are in `docs/upstream-changelog.md`, which nothing displays.
   site doesn't show yet, listed in that file). August and September 2026 hang
   Hammershøi's _Dust Motes_ and Vermeer's _Woman in Blue_; October is Gabriel
   Metsu's _Man Writing a Letter_ (c. 1664–66, National Gallery of Ireland,
-  Wikimedia Commons, public domain). The card still picks from its own ten.
+  Wikimedia Commons, public domain); December is Dürer's _Saint Jerome in His
+  Study_, from the card's own set. The card still picks from its own ten.
 - Each day is an anchor (`#2026-10-21`); the date links to it. The page jumps
   to it instantly (the site's smooth scroll would be cut off on so long a
   page).

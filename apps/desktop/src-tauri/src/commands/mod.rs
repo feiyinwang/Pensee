@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod apple_books;
+pub mod backlinks;
 pub mod books;
 pub mod changelog;
 pub mod claude_auth;
@@ -9,6 +10,7 @@ pub mod fonts;
 pub mod fs;
 pub mod images;
 pub mod link_preview;
+pub mod meaning;
 pub mod onboarding;
 pub mod papers;
 pub mod podcasts;

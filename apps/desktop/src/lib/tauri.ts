@@ -304,6 +304,48 @@ export function findBlockReferences(ids: string[]): Promise<BlockReference[]> {
   return invoke("find_block_references", { ids });
 }
 
+/** A line of another note that links to a page, with what is around it
+ *  (SPECs/passage-backlinks-spec.md). */
+export interface PageBacklink {
+  path: string;
+  /** 1-based. */
+  line: number;
+  text: string;
+  /** `Heading` or `^id` when the link names a place in the page. */
+  fragment: string | null;
+  /** The headings, then the list items, it sits under: outermost first. */
+  above: string[];
+  /** The first list items nested under it. */
+  below: string[];
+}
+
+/** Every line on disk that links to the page at `path`, newest note first. */
+export function pageBacklinks(path: string): Promise<PageBacklink[]> {
+  return invoke("page_backlinks", { path });
+}
+
+export interface MeaningModel {
+  installed: boolean;
+  bytes: number;
+}
+
+/** The text model backlinks are matched by meaning with, on this machine. */
+export function meaningModel(): Promise<MeaningModel> {
+  return invoke("meaning_model");
+}
+
+/** Downloads the model; `meaning:progress` events count `received` of `total`. */
+export function meaningModelDownload(): Promise<void> {
+  return invoke("meaning_model_download");
+}
+
+/** How close each link is to each passage in meaning, `[link][passage]`: 0 is
+ *  the note's usual pair, 1 the same thing. Null when the model isn't on this
+ *  machine. */
+export function closeInMeaning(passages: string[], links: string[]): Promise<number[][] | null> {
+  return invoke("close_in_meaning", { passages, links });
+}
+
 /** A line of another note that mentions some of the second pen's search
  *  words (SPECs/second-pen-spec.md#connect-what-you-wrote-before). */
 export interface MentioningLine {

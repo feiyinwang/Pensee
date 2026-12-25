@@ -1,0 +1,771 @@
+import {
+  Decoration,
+  type DecorationSet,
+  EditorView,
+  ViewPlugin,
+  type ViewUpdate,
+  WidgetType,
+  keymap,
+} from "@codemirror/view";
+import {
+  type EditorState,
+  type Extension,
+  Facet,
+  type Range,
+  StateEffect,
+  StateField,
+  type Transaction,
+} from "@codemirror/state";
+import { listen } from "@tauri-apps/api/event";
+import * as tauri from "@/lib/tauri";
+import type { PageBacklink } from "@/lib/tauri";
+import * as editorApi from "@/hooks/editor-api";
+import { getWorkspaceRoot } from "@/hooks/workspace-api";
+import { blockLinkPage } from "@/lib/block-refs";
+import { getFileStem } from "@/lib/paths";
+import {
+  type Match,
+  type MatchKind,
+  type Passage,
+  backlinkShown,
+  linkInsertion,
+  linkMeaningText,
+  linksTo,
+  matchBacklinks,
+  passageMeaningText,
+  passagesIn,
+  termsIn,
+} from "@/lib/passage-match";
+import { canonicalWikiTarget } from "@/lib/wiki-links";
+import { useSettingsStore } from "@/stores/settings-store";
+import { showEditorNotice } from "./editor-notice-store";
+import { isInHiddenTab, tabColumnOf } from "./hidden-tab";
+import "./passage-backlinks.css";
+
+// Backlinks beside the passage they are about (SPECs/passage-backlinks-spec.md):
+// a count at the end of each passage other notes link to this one about. A
+// click opens them under the passage, where each can be added as a link.
+//
+// The count stands at the end of the passage, not in the left margin: that
+// margin holds the block grip and the H1–H6 labels, and at 24–64px it has no
+// room for a second box beside them.
+
+/** The note this editor shows. */
+const pagePathFacet = Facet.define<() => string, () => string>({
+  combine: (values) => values[0] ?? (() => ""),
+});
+
+/* -------------------------------------------------------------- the state */
+
+/** The backlinks about one passage. */
+interface Placed {
+  /** The passage's range, carried through edits. */
+  from: number;
+  to: number;
+  matches: readonly Match[];
+}
+
+export interface PassageBacklinks {
+  placed: readonly Placed[];
+  /** Backlinks no passage is clearly about, listed under the note. */
+  unmatched: readonly PageBacklink[];
+  /** Size of the meaning model when it could be downloaded, else null. */
+  offer: number | null;
+}
+
+type OpenList = { from: number } | "foot" | null;
+
+interface FieldValue extends PassageBacklinks {
+  open: OpenList;
+  /** Links added here since the note opened, by note path: what Undo takes
+   *  out again. A link the writer typed has no Undo. */
+  added: ReadonlyMap<string, string>;
+  /** Download progress, 0 to 1; null when none runs. */
+  progress: number | null;
+}
+
+export const setPassageBacklinks = StateEffect.define<PassageBacklinks>();
+export const openBacklinks = StateEffect.define<OpenList>();
+const setAdded = StateEffect.define<{ path: string; text: string | null }>();
+const setProgress = StateEffect.define<number | null>();
+
+const EMPTY: FieldValue = {
+  placed: [],
+  unmatched: [],
+  offer: null,
+  open: null,
+  added: new Map(),
+  progress: null,
+};
+
+function updateValue(value: FieldValue, tr: Transaction): FieldValue {
+  // Another note in this editor: nothing carries over. The plugin asks again.
+  if (tr.isUserEvent("pensee.swap")) return EMPTY;
+  let next = value;
+  if (tr.docChanged && value.placed.length) {
+    const placed: Placed[] = [];
+    let open = value.open;
+    for (const group of value.placed) {
+      const from = tr.changes.mapPos(group.from, 1);
+      const to = tr.changes.mapPos(group.to, 1);
+      const isOpen = open !== null && open !== "foot" && open.from === group.from;
+      if (from < to) placed.push({ ...group, from, to });
+      if (isOpen) open = from < to ? { from } : null;
+    }
+    next = { ...next, placed, open };
+  }
+  for (const effect of tr.effects) {
+    if (effect.is(setPassageBacklinks)) next = { ...next, ...effect.value };
+    else if (effect.is(openBacklinks)) next = { ...next, open: effect.value };
+    else if (effect.is(setProgress)) next = { ...next, progress: effect.value };
+    else if (effect.is(setAdded)) {
+      const added = new Map(next.added);
+      if (effect.value.text === null) added.delete(effect.value.path);
+      else added.set(effect.value.path, effect.value.text);
+      next = { ...next, added };
+    }
+  }
+  return next;
+}
+
+export const passageBacklinksField = StateField.define<{
+  value: FieldValue;
+  decorations: DecorationSet;
+}>({
+  create: () => ({ value: EMPTY, decorations: Decoration.none }),
+  update(current, tr) {
+    const value = updateValue(current.value, tr);
+    if (value === current.value) return current;
+    return { value, decorations: decorate(tr.state, value) };
+  },
+  provide: (field) => EditorView.decorations.from(field, (f) => f.decorations),
+});
+
+/* -------------------------------------------------------- what's drawn */
+
+/** One linking note in an open list. */
+interface Row {
+  path: string;
+  kind: MatchKind | null;
+  lines: { above: string; says: string; terms: readonly string[] }[];
+  /** Absent under the note, where there is no passage to add the link to. */
+  action: "insert" | "undo" | "linked" | null;
+}
+
+const REASON: Record<MatchKind, string | null> = {
+  named: "Links to this place",
+  words: null,
+  meaning: "Close in meaning",
+  linked: null,
+};
+
+function rowsOf(
+  matches: readonly { link: PageBacklink; kind: MatchKind | null; terms: readonly string[] }[],
+  pageStem: string,
+  action: (path: string) => Row["action"],
+): Row[] {
+  const byPath = new Map<string, Row>();
+  for (const { link, kind, terms } of matches) {
+    let row = byPath.get(link.path);
+    if (!row) {
+      byPath.set(
+        link.path,
+        (row = { path: link.path, kind, lines: [], action: action(link.path) }),
+      );
+    }
+    row.lines.push({
+      above: link.above.join(" › "),
+      says: backlinkShown(link, pageStem),
+      terms,
+    });
+  }
+  return [...byPath.values()];
+}
+
+function decorate(state: EditorState, value: FieldValue): DecorationSet {
+  const out: Range<Decoration>[] = [];
+  const page = state.facet(pagePathFacet)();
+  const stem = page ? getFileStem(page) : "";
+  for (const { from, to, matches } of value.placed) {
+    const text = state.doc.sliceString(from, to);
+    const rows = rowsOf(matches, stem, (path) => {
+      if (!linksTo(text, path)) return "insert";
+      return value.added.has(path) ? "undo" : "linked";
+    });
+    const left = rows.filter((row) => row.action === "insert").length;
+    const open = value.open !== null && value.open !== "foot" && value.open.from === from;
+    out.push(Decoration.widget({ widget: new CountWidget(left, open), side: 1 }).range(to));
+    if (!open) continue;
+    out.push(Decoration.widget({ widget: new ListWidget(rows), side: 2, block: true }).range(to));
+    const shared = new Set(matches.flatMap((m) => m.terms));
+    for (const { from: a, to: b } of mergedHits(text, shared)) {
+      out.push(sharedWord.range(from + a, from + b));
+    }
+  }
+  if (value.unmatched.length) {
+    const rows = rowsOf(
+      value.unmatched.map((link) => ({ link, kind: null, terms: [] })),
+      stem,
+      () => null,
+    );
+    out.push(
+      Decoration.widget({
+        widget: new FootWidget(
+          rows,
+          value.unmatched.length,
+          value.open === "foot",
+          value.offer,
+          value.progress,
+        ),
+        side: 3,
+        block: true,
+      }).range(state.doc.length),
+    );
+  }
+  return Decoration.set(out, true);
+}
+
+const sharedWord = Decoration.mark({ class: "cm-shared-word" });
+
+/** Where any of `terms` stands in `text`, neighbours joined (Chinese pairs
+ *  overlap). */
+function mergedHits(text: string, terms: ReadonlySet<string>): { from: number; to: number }[] {
+  const out: { from: number; to: number }[] = [];
+  for (const hit of termsIn(text)) {
+    if (!terms.has(hit.term)) continue;
+    const last = out[out.length - 1];
+    if (last && hit.from <= last.to) last.to = Math.max(last.to, hit.to);
+    else out.push({ from: hit.from, to: hit.to });
+  }
+  return out;
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className: string,
+  text?: string,
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+/** A button that acts without taking the editor's focus or moving its caret. */
+function button(className: string, text: string, act: () => void): HTMLButtonElement {
+  const node = el("button", className, text);
+  node.type = "button";
+  node.addEventListener("mousedown", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  node.addEventListener("click", (event) => {
+    event.stopPropagation();
+    act();
+  });
+  return node;
+}
+
+function notes(count: number): string {
+  return `${count} ${count === 1 ? "backlink" : "backlinks"}`;
+}
+
+class CountWidget extends WidgetType {
+  constructor(
+    readonly left: number,
+    readonly open: boolean,
+  ) {
+    super();
+  }
+
+  eq(other: CountWidget): boolean {
+    return this.left === other.left && this.open === other.open;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const node = button("cm-passage-links", this.left ? String(this.left) : "✓", () => {
+      const from = placedAt(view, view.posAtDOM(node));
+      if (from !== null) view.dispatch({ effects: openBacklinks.of(this.open ? null : { from }) });
+    });
+    node.setAttribute("aria-expanded", String(this.open));
+    const label = this.left ? `${notes(this.left)} about this` : "Every backlink here is linked";
+    node.setAttribute("aria-label", label);
+    node.title = label;
+    return node;
+  }
+
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+/** The start of the placed passage that ends at `pos`. */
+function placedAt(view: EditorView, pos: number): number | null {
+  const { placed } = view.state.field(passageBacklinksField).value;
+  return placed.find((group) => group.to === pos)?.from ?? null;
+}
+
+function rowElement(row: Row, act: (row: Row) => void): HTMLElement {
+  const item = el("div", "wr-passage-row");
+  const head = el("div", "wr-passage-row-head");
+  const page = button("wr-backlinks-page", getFileStem(row.path), () => {
+    void editorApi.openLinkedPage(row.path);
+  });
+  page.title = "Open page";
+  head.append(page);
+  const reason = row.kind && REASON[row.kind];
+  if (reason) head.append(el("span", "wr-passage-reason", reason));
+  if (row.action === "linked") head.append(el("span", "wr-passage-act", "Linked"));
+  else if (row.action) {
+    const action = button("wr-passage-act", row.action === "undo" ? "Undo" : "Insert", () =>
+      act(row),
+    );
+    action.title =
+      row.action === "undo" ? "Take the link out again" : "Link to this page after the passage";
+    head.append(action);
+  }
+  item.append(head);
+  for (const line of row.lines) {
+    if (line.above) item.append(el("p", "wr-passage-above", line.above));
+    const says = el("p", "wr-passage-says");
+    let at = 0;
+    for (const hit of mergedHits(line.says, new Set(line.terms))) {
+      says.append(line.says.slice(at, hit.from));
+      says.append(el("mark", "cm-shared-word", line.says.slice(hit.from, hit.to)));
+      at = hit.to;
+    }
+    says.append(line.says.slice(at));
+    item.append(says);
+  }
+  return item;
+}
+
+/** Fades the list in on its first drawing only: it is redrawn as its buttons
+ *  change. */
+function enter(node: HTMLElement) {
+  node.dataset.entering = "";
+  requestAnimationFrame(() => requestAnimationFrame(() => delete node.dataset.entering));
+}
+
+class ListWidget extends WidgetType {
+  private readonly key: string;
+
+  constructor(readonly rows: readonly Row[]) {
+    super();
+    this.key = JSON.stringify(rows);
+  }
+
+  eq(other: ListWidget): boolean {
+    return this.key === other.key;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const node = el("div", "cm-passage-list");
+    this.fill(node, view);
+    enter(node);
+    return node;
+  }
+
+  updateDOM(node: HTMLElement, view: EditorView): boolean {
+    node.replaceChildren();
+    this.fill(node, view);
+    view.requestMeasure();
+    return true;
+  }
+
+  private fill(node: HTMLElement, view: EditorView) {
+    node.append(
+      ...this.rows.map((row) =>
+        rowElement(row, ({ path, action }) => {
+          const from = placedAt(view, view.posAtDOM(node));
+          if (from === null) return;
+          if (action === "undo") removeLink(view, from, path);
+          else void addLink(view, from, path);
+        }),
+      ),
+    );
+  }
+
+  get estimatedHeight(): number {
+    return this.rows.reduce((sum, row) => sum + 32 + row.lines.length * 48, 0);
+  }
+
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+class FootWidget extends WidgetType {
+  private readonly key: string;
+
+  constructor(
+    readonly rows: readonly Row[],
+    readonly count: number,
+    readonly open: boolean,
+    readonly offer: number | null,
+    readonly progress: number | null,
+  ) {
+    super();
+    this.key = JSON.stringify([rows, count, open, offer, progress]);
+  }
+
+  eq(other: FootWidget): boolean {
+    return this.key === other.key;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const node = el("div", "cm-passage-foot");
+    this.fill(node, view);
+    return node;
+  }
+
+  updateDOM(node: HTMLElement, view: EditorView): boolean {
+    node.replaceChildren();
+    this.fill(node, view);
+    view.requestMeasure();
+    return true;
+  }
+
+  private fill(node: HTMLElement, view: EditorView) {
+    const head = el("div", "wr-passage-foot-head");
+    const verb = this.count === 1 ? "matches" : "match";
+    const toggle = button("wr-passage-foot-toggle", `${notes(this.count)} ${verb} no passage`, () =>
+      view.dispatch({ effects: openBacklinks.of(this.open ? null : "foot") }),
+    );
+    toggle.setAttribute("aria-expanded", String(this.open));
+    head.append(toggle);
+    if (this.progress !== null) {
+      head.append(
+        el("span", "wr-passage-reason", `Downloading ${Math.round(this.progress * 100)}%`),
+      );
+    } else if (this.offer !== null) {
+      const mb = Math.round(this.offer / 1_000_000);
+      const offer = button("wr-passage-act", "Match by meaning too", () => void getModel(view));
+      offer.title = `Downloads a ${mb} MB model once. Your notes stay on this computer.`;
+      head.append(offer, el("span", "wr-passage-reason", `${mb} MB, once`));
+    }
+    node.append(head);
+    if (this.open) node.append(...this.rows.map((row) => rowElement(row, () => {})));
+  }
+
+  get estimatedHeight(): number {
+    return 48 + (this.open ? this.rows.length * 80 : 0);
+  }
+
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+/* --------------------------------------------------- adding a link, and not */
+
+/** The passage starting at `from`, as it reads now. */
+function passageNow(view: EditorView, from: number): Passage | null {
+  const group = view.state.field(passageBacklinksField).value.placed.find((g) => g.from === from);
+  if (!group) return null;
+  const [passage] = passagesIn(view.state.doc.sliceString(group.from, group.to));
+  if (!passage) return null;
+  return { ...passage, from, end: from + passage.end, to: from + passage.to };
+}
+
+/** How a link names the note at `path`: its bare name when no other note has
+ *  it, else its path in the workspace. */
+async function linkTarget(path: string): Promise<string> {
+  const files = await tauri.fuzzySearch(getFileStem(path), 50);
+  const file = files.find((f) => f.path === path);
+  return file ? canonicalWikiTarget(file, files) : blockLinkPage(path, getWorkspaceRoot());
+}
+
+export async function addLink(view: EditorView, from: number, path: string): Promise<void> {
+  const page = view.state.facet(pagePathFacet)();
+  let target: string;
+  try {
+    target = await linkTarget(path);
+  } catch (error) {
+    console.error("[backlinks] Failed to name the linking page:", error);
+    showEditorNotice("Couldn't add the link. Try again.");
+    return;
+  }
+  // The answer came back after an edit, or to another note.
+  if (view.state.facet(pagePathFacet)() !== page) return;
+  const passage = passageNow(view, from);
+  if (!passage || linksTo(passage.text, path)) return;
+  const change = linkInsertion(passage, target);
+  view.dispatch({
+    changes: change,
+    effects: setAdded.of({ path, text: change.insert }),
+    userEvent: "input.backlink",
+  });
+}
+
+export function removeLink(view: EditorView, from: number, path: string): void {
+  const text = view.state.field(passageBacklinksField).value.added.get(path);
+  const passage = passageNow(view, from);
+  const at = text && passage ? passage.text.lastIndexOf(text) : -1;
+  if (!text || !passage || at === -1) return;
+  view.dispatch({
+    changes: { from: from + at, to: from + at + text.length },
+    effects: setAdded.of({ path, text: null }),
+    userEvent: "delete.backlink",
+  });
+}
+
+/* ---------------------------------------------------------------- the model */
+
+/** Set once the model is asked about; dropped when a download changes it. */
+let model: Promise<tauri.MeaningModel> | null = null;
+
+function meaningModel(): Promise<tauri.MeaningModel> {
+  model ??= tauri.meaningModel().catch((error: unknown) => {
+    model = null;
+    throw error;
+  });
+  return model;
+}
+
+async function getModel(view: EditorView): Promise<void> {
+  const show = (progress: number | null) => {
+    if (view.dom.isConnected) view.dispatch({ effects: setProgress.of(progress) });
+  };
+  show(0);
+  let shown = 0;
+  const stop = listen<{ received: number; total: number }>("meaning:progress", ({ payload }) => {
+    const percent = Math.floor((payload.received / payload.total) * 100);
+    if (percent !== shown) show((shown = percent) / 100);
+  });
+  try {
+    await tauri.meaningModelDownload();
+    model = null;
+    for (const plugin of plugins) plugin.rematch();
+  } catch (error) {
+    console.error("[backlinks] Failed to download the meaning model:", error);
+    showEditorNotice("The download stopped. Try again when you're online.");
+  } finally {
+    void stop.then((unlisten) => unlisten());
+    show(null);
+  }
+}
+
+/* --------------------------------------------------------------- the plugin */
+
+/** The note is drawn first; its counts come a moment later. */
+const OPEN_DELAY_MS = 150;
+/** After typing pauses. */
+const EDIT_DELAY_MS = 900;
+/** Files change in bursts (a sync, a save). */
+const DISK_DELAY_MS = 600;
+/** Reading the meaning of a passage takes some milliseconds: a book-long note
+ *  is matched by words only. */
+const MEANING_PASSAGES_MAX = 400;
+
+const plugins = new Set<PassageBacklinksPlugin>();
+let stopWatching: (() => void) | null = null;
+
+/** Notes change on disk through the app's own saves (another tab), through
+ *  others' edits, and all at once when the first index ends. */
+function watchNotes() {
+  const all = () => {
+    for (const plugin of plugins) plugin.refetch(DISK_DELAY_MS);
+  };
+  let dirty = dirtyPaths();
+  const stopStore = editorApi.subscribeOpenFiles(() => {
+    const now = dirtyPaths();
+    const saved = [...dirty].filter((path) => !now.has(path));
+    dirty = now;
+    for (const plugin of plugins) {
+      if (saved.some((path) => path !== plugin.path)) plugin.refetch(DISK_DELAY_MS);
+    }
+  });
+  let on = isOn();
+  const stopSettings = useSettingsStore.subscribe(() => {
+    if (isOn() === on) return;
+    on = !on;
+    for (const plugin of plugins) plugin.refetch(0);
+  });
+  const events = [listen("fs:file-changed", all), listen("index:complete", all)];
+  stopWatching = () => {
+    stopStore();
+    stopSettings();
+    for (const event of events) void event.then((unlisten) => unlisten());
+    stopWatching = null;
+  };
+}
+
+function isOn(): boolean {
+  const { settings } = useSettingsStore.getState();
+  return settings["editor.passage-backlinks"] !== false;
+}
+
+function dirtyPaths(): Set<string> {
+  const out = new Set<string>();
+  for (const [path, file] of editorApi.getOpenFiles()) if (file.isDirty) out.add(path);
+  return out;
+}
+
+class PassageBacklinksPlugin {
+  path = "";
+  private links: readonly PageBacklink[] = [];
+  /** Asked for while the tab was hidden: answered when it shows. */
+  private due = false;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private editTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Bumped per question; an answer to an older one is dropped. */
+  private generation = 0;
+  private reveal: MutationObserver | null = null;
+
+  constructor(readonly view: EditorView) {
+    if (!plugins.size) watchNotes();
+    plugins.add(this);
+    this.refetch(OPEN_DELAY_MS);
+  }
+
+  update(update: ViewUpdate) {
+    if (update.transactions.some((tr) => tr.isUserEvent("pensee.swap"))) {
+      this.links = [];
+      this.path = "";
+      this.generation++;
+      this.refetch(OPEN_DELAY_MS);
+      return;
+    }
+    const open = (state: EditorState) => state.field(passageBacklinksField).value.open;
+    const closed = open(update.startState) !== null && open(update.state) === null;
+    if (update.docChanged || closed) this.rematch(update.docChanged ? EDIT_DELAY_MS : 0);
+  }
+
+  /** Read the backlinks again, and place them. */
+  refetch(delay: number) {
+    this.due = true;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.watchReveal();
+      if (!isInHiddenTab(this.view.dom)) void this.fetch();
+    }, delay);
+  }
+
+  /** Place the backlinks known again: the text, or the model, changed. */
+  rematch(delay = 0) {
+    if (this.editTimer) clearTimeout(this.editTimer);
+    this.editTimer = setTimeout(() => {
+      this.editTimer = null;
+      if (this.path) void this.place();
+    }, delay);
+  }
+
+  /** A hidden tab does no work: it asks when it shows. */
+  private watchReveal() {
+    if (this.reveal) return;
+    const column = tabColumnOf(this.view.dom);
+    if (!column) return;
+    this.reveal = new MutationObserver(() => {
+      if (this.due && !column.hasAttribute("data-hidden")) this.refetch(OPEN_DELAY_MS);
+    });
+    this.reveal.observe(column, { attributes: true, attributeFilter: ["data-hidden"] });
+  }
+
+  private async fetch() {
+    this.due = false;
+    const path = this.view.state.facet(pagePathFacet)();
+    const generation = ++this.generation;
+    if (!path || !getWorkspaceRoot() || !isOn()) {
+      this.links = [];
+      this.show([], [], null);
+      return;
+    }
+    try {
+      const links = await tauri.pageBacklinks(path);
+      if (generation !== this.generation) return;
+      this.path = path;
+      this.links = links;
+    } catch (error) {
+      console.error("[backlinks] Failed to find the notes that link here:", error);
+      return;
+    }
+    await this.place();
+  }
+
+  private async place() {
+    const { view, path, links } = this;
+    const generation = ++this.generation;
+    // Nothing moves while a list is open: the row being read or added stays
+    // under the pointer. Closing it places them again.
+    const busy = () =>
+      generation !== this.generation || view.state.field(passageBacklinksField).value.open !== null;
+    if (busy()) return;
+    if (!links.length) return this.show([], [], null);
+
+    const text = view.state.doc;
+    const passages = passagesIn(text.toString());
+    const matches = matchBacklinks(passages, links, path);
+    const left = matches.flatMap((m, j) => (m.kind === null || m.kind === "linked" ? [j] : []));
+    if (!left.length) return this.show(passages, matches, null);
+
+    try {
+      const { installed, bytes } = await meaningModel();
+      if (busy() || view.state.doc !== text) return;
+      this.show(passages, matches, installed ? null : bytes);
+      if (!installed || passages.length > MEANING_PASSAGES_MAX) return;
+      const scores = await tauri.closeInMeaning(
+        passages.map(passageMeaningText),
+        left.map((j) => linkMeaningText(links[j]!, path)),
+      );
+      // An edit since then has its own turn coming.
+      if (!scores || busy() || view.state.doc !== text) return;
+      const closeness = links.map((_, j) => scores[left.indexOf(j)] ?? null);
+      this.show(passages, matchBacklinks(passages, links, path, closeness), null);
+    } catch (error) {
+      console.error("[backlinks] Failed to match by meaning:", error);
+      if (!busy() && view.state.doc === text) this.show(passages, matches, null);
+    }
+  }
+
+  private show(passages: readonly Passage[], matches: readonly Match[], offer: number | null) {
+    const byPassage = new Map<number, Match[]>();
+    const unmatched: PageBacklink[] = [];
+    for (const match of matches) {
+      if (match.passage === null) unmatched.push(match.link);
+      else {
+        const group = byPassage.get(match.passage);
+        if (group) group.push(match);
+        else byPassage.set(match.passage, [match]);
+      }
+    }
+    const placed = [...byPassage]
+      .sort(([a], [b]) => a - b)
+      .map(([i, group]) => ({ from: passages[i]!.from, to: passages[i]!.to, matches: group }));
+    const { value } = this.view.state.field(passageBacklinksField);
+    const same =
+      JSON.stringify([placed, unmatched, offer]) ===
+      JSON.stringify([value.placed, value.unmatched, value.offer]);
+    if (!same) {
+      this.view.dispatch({ effects: setPassageBacklinks.of({ placed, unmatched, offer }) });
+    }
+  }
+
+  destroy() {
+    this.generation++;
+    plugins.delete(this);
+    if (!plugins.size) stopWatching?.();
+    if (this.timer) clearTimeout(this.timer);
+    if (this.editTimer) clearTimeout(this.editTimer);
+    this.reveal?.disconnect();
+  }
+}
+
+export function passageBacklinks(getFilePath: () => string): Extension {
+  return [
+    pagePathFacet.of(getFilePath),
+    passageBacklinksField,
+    ViewPlugin.fromClass(PassageBacklinksPlugin),
+    keymap.of([
+      {
+        key: "Escape",
+        run: (view) => {
+          if (view.state.field(passageBacklinksField).value.open === null) return false;
+          view.dispatch({ effects: openBacklinks.of(null) });
+          return true;
+        },
+      },
+    ]),
+  ];
+}

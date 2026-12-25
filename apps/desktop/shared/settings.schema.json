@@ -42,6 +42,14 @@
       "default": 2
     },
     {
+      "key": "editor.passage-backlinks",
+      "label": "Backlinks beside passages",
+      "description": "Show a count at the end of each passage that other notes link here about",
+      "category": "Editor",
+      "type": "boolean",
+      "default": true
+    },
+    {
       "key": "statusbar.show-words",
       "label": "Words",
       "description": "Show the word count in the status bar",

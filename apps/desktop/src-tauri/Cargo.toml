@@ -56,6 +56,16 @@ rustls = { version = "0.23", default-features = false, features = ["ring"] }
 # The ElevenLabs API key, in the system keychain (commands/elevenlabs.rs).
 keyring = { version = "3", features = ["apple-native", "windows-native"] }
 
+# Backlinks matched by meaning (commands/meaning.rs): a small multilingual text
+# model, run on the CPU in Rust, so it builds the same on macOS and Windows.
+rten = { version = "0.28", features = ["mmap"] }
+rten-tensor = "0.28"
+tokenizers = { version = "1", default-features = false, features = [
+  "convert",
+  "unigram",
+  "normalizers",
+] }
+
 # Reads the user's current PATH from the registry (commands/agent.rs). Already
 # in Cargo.lock through tauri.
 # Talk notes transcribe on the device with whisper.cpp (SPECs/talk-notes-spec.md#transcription);

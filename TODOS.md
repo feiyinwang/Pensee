@@ -9,6 +9,7 @@
 
 ## Done
 
+- Backlinks beside the passage they are about: a count at the end of each passage, the backlinks under it, Insert and Undo; matched by named place, shared words and, once downloaded, meaning. Spec: [SPECs/passage-backlinks-spec.md](./SPECs/passage-backlinks-spec.md)
 - Codex (ChatGPT) as a second AI beside Claude Code: the chat, the pen and talks on `codex app-server`; onboarding asks for Claude or ChatGPT. Spec: [SPECs/codex-spec.md](./SPECs/codex-spec.md)
 - Website: a Talk section, first under the hero with a New tag: one talk the visitor plays and redraws, then stops into the note (decided from proto/voice-section). Spec: [SPECs/website-homepage-spec.md](./SPECs/website-homepage-spec.md#talk-section)
 - Record as a dot that steps aside while you scroll or write (decided from proto/record-dock). Spec: [SPECs/talk-notes-spec.md](./SPECs/talk-notes-spec.md#recording)

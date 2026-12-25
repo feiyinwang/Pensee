@@ -25,11 +25,11 @@ function fromCard(by: string, title: string): MonthPainting {
 
 /**
  * `YYYY-MM` → its painting. Add the next month's when its first changelog day
- * lands. Still unused on the site, from the card's own set: Dürer's "Saint
- * Jerome in His Study", Carpaccio's "The Vision of Saint Augustine", Chardin's
+ * lands. Still unused on the site, from the card's own set: Carpaccio's "The Vision of Saint Augustine", Chardin's
  * "The Philosopher Reading" and ter Borch's "Woman Writing a Letter".
  */
 export const MONTH_PAINTINGS: Record<string, MonthPainting> = {
+  "2026-12": fromCard("Albrecht Dürer", "Saint Jerome in His Study"),
   "2026-10": {
     src: "/paintings/metsu.webp",
     focus: "40% 40%",

@@ -27,6 +27,23 @@ const NOTES = {
       ...(i % 2 === 0 ? [`### ${title} details`, "", "A deeper section.", ""] : []),
     ])
     .join("\n"),
+  // Backlinks beside passages (BL journeys): one about tomatoes, one about
+  // 堆肥 alone on its line, one about no passage.
+  "Notes/Garden.md": [
+    "The plot behind the house.",
+    "",
+    "- Tomatoes want full sun and a deep bed",
+    "- 堆肥要保持湿润",
+    "- Slugs come out after rain",
+    "",
+  ].join("\n"),
+  "Notes/Garden log.md": [
+    "- Moved the tomatoes against the south wall, see [[Garden]]",
+    "- 翻堆肥",
+    "  - [[Garden]]",
+    "",
+  ].join("\n"),
+  "Notes/Errands.md": "Ask about the fence, [[Garden]]\n",
   // The second pen (PEN journeys): its own lines already in a note (two
   // echoes, a sealed answer with an empty take), a note for Connect to find,
   // and a video note with a transcript to answer from.

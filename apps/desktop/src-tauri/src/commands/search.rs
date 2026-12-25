@@ -431,7 +431,7 @@ const MENTION_LIMIT_MAX: usize = 100;
 /// Every note's own lines (`writer_lines`), kept by `crate::file_cache` so a
 /// search only `stat`s each note: on an iCloud vault most notes are evicted,
 /// and reading them all again made every Connect take minutes.
-static LINE_INDEX: LazyLock<FileCache<Vec<WriterLine>>> =
+pub(crate) static LINE_INDEX: LazyLock<FileCache<Vec<WriterLine>>> =
     LazyLock::new(|| FileCache::new("note-lines.json", 1));
 
 /// One line the writer wrote: not frontmatter, code, HTML or a pen line.
@@ -487,7 +487,7 @@ pub async fn find_lines_mentioning(
 
 /// The note's text is in iCloud only ("Optimize Mac Storage"): opening it
 /// downloads it first, which can take seconds.
-fn is_offloaded(path: &Path) -> bool {
+pub(crate) fn is_offloaded(path: &Path) -> bool {
     #[cfg(target_os = "macos")]
     {
         use std::os::macos::fs::MetadataExt;
@@ -534,7 +534,7 @@ pub fn warm_line_index(app: &tauri::AppHandle, files: Vec<IndexedFile>) {
 /// holds no thread while waiting.
 static LINE_SCAN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-fn line_index_files(
+pub(crate) fn line_index_files(
     webview: &tauri::Webview,
     app: &tauri::AppHandle,
     exclude: Option<&str>,
@@ -549,7 +549,7 @@ fn line_index_files(
 }
 
 /// Run `work` on every item, on up to 8 threads.
-fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+pub(crate) fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let threads = std::thread::available_parallelism()
         .map(|n| n.get().min(8))
         .unwrap_or(4);
@@ -656,43 +656,49 @@ fn word_stem(word: &str) -> String {
     word.to_string()
 }
 
-/// The lines of one file the writer wrote, outside frontmatter, code
-/// fences and HTML (a video note's `<details>` transcript is the source's
-/// words, not the writer's), never the pen's own lines (`^ai-…`).
+/// The lines of one file the writer wrote, trimmed (`own_lines`).
 fn writer_lines(text: &str) -> Vec<WriterLine> {
-    let mut out = Vec::new();
+    own_lines(text)
+        .map(|(line, raw)| WriterLine {
+            line,
+            text: raw.trim().to_string(),
+        })
+        .collect()
+}
+
+/// The lines of one file the writer wrote with their 1-based numbers, indent
+/// kept: outside frontmatter, code fences and HTML (a video note's `<details>`
+/// transcript is the source's words, not the writer's), never the pen's own
+/// lines (`^ai-…`).
+pub(crate) fn own_lines(text: &str) -> impl Iterator<Item = (u32, &str)> {
     let mut in_front = text.starts_with("---\n") || text.starts_with("---\r\n");
     let mut in_fence = false;
     let mut in_details = false;
-    for (index, raw) in text.lines().enumerate() {
+    text.lines().enumerate().filter_map(move |(index, raw)| {
         let trimmed = raw.trim();
         if in_front {
             if index > 0 && trimmed == "---" {
                 in_front = false;
             }
-            continue;
+            return None;
         }
         if trimmed.starts_with("```") {
             in_fence = !in_fence;
-            continue;
+            return None;
         }
         if trimmed.starts_with("<details") {
             in_details = !trimmed.contains("</details>");
-            continue;
+            return None;
         }
         if in_details {
             in_details = !trimmed.contains("</details>");
-            continue;
+            return None;
         }
         if in_fence || trimmed.is_empty() || trimmed.starts_with('<') || is_pen_line(trimmed) {
-            continue;
+            return None;
         }
-        out.push(WriterLine {
-            line: index as u32 + 1,
-            text: trimmed.to_string(),
-        });
-    }
-    out
+        Some((index as u32 + 1, raw))
+    })
 }
 
 /// A line the second pen wrote: it ends with `^ai-<kind>-<id>`.

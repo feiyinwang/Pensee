@@ -58,6 +58,8 @@ Fences, tables, HTML blocks, column rows and rules can't be linked in v1, becaus
 
 ## Backlinks
 
+This is about blocks shown elsewhere by their id. Links to the page as a whole are placed beside passages: [passage-backlinks-spec.md](./passage-backlinks-spec.md).
+
 Linking goes both ways, as in RemNote: a referenced block knows where it's used.
 
 - A block other pages show gets a small count at the end of its line: the number of places that show or link to it (`![[Page#^id]]` and `[[Page#^id]]` both count).
@@ -89,7 +91,6 @@ Where the counts come from (`block-backlinks.ts`):
 - Ids for fences, tables and other opaque blocks (id on its own line beneath).
 - Embedding a whole heading section (`![[Page#Heading]]`).
 - Jump to the exact line of a reference from the backlinks list (today it opens the page).
-- A page-level "Linked references" section listing every block of this page used elsewhere.
 - Typing `((` to search all blocks and insert a reference, RemNote-style.
 - Keyboard path into an embed (arrow into it from the line above).
 - A `^` completion in `[[Page#^` that lists the page's blocks.

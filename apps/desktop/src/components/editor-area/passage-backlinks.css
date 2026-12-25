@@ -1,0 +1,161 @@
+/* Backlinks beside the passage they are about (`passage-backlinks.ts`). Ink
+   only, like the block count next to them (block-embed.css). */
+
+.cm-passage-links {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  min-width: 20px;
+  height: 18px;
+  /* List lines hang their bullet with a negative indent; don't inherit it. */
+  text-indent: 0;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: var(--radius-menu);
+  background: color-mix(in oklab, var(--accent) 9%, transparent);
+  color: var(--text-muted);
+  font-family: var(--ui-font);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  line-height: 1;
+  vertical-align: 2px;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color var(--motion-hover) var(--ease-hover),
+    color var(--motion-hover) var(--ease-hover);
+}
+
+/* A larger target than the pill looks. */
+.cm-passage-links::after {
+  content: "";
+  position: absolute;
+  inset: -6px -4px;
+}
+
+.cm-passage-links:hover,
+.cm-passage-links[aria-expanded="true"] {
+  background: color-mix(in oklab, var(--accent) 22%, transparent);
+  color: var(--text-primary);
+}
+
+/* The words a passage and its backlink share, on both sides. */
+.cm-shared-word {
+  border-radius: var(--radius-hairline);
+  background: color-mix(in oklab, var(--accent) 14%, transparent);
+  color: inherit;
+}
+
+.cm-passage-list,
+.cm-passage-foot {
+  color: var(--text-primary);
+  font-family: var(--ui-font);
+  font-size: var(--text-ui);
+  letter-spacing: 0;
+  line-height: 1.5;
+  text-indent: 0;
+  user-select: none;
+}
+
+/* Padding, not margin: CodeMirror measures a block widget's border box. */
+.cm-passage-list {
+  padding-block: 4px 12px;
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity var(--motion-base) var(--ease-out),
+    transform var(--motion-base) var(--ease-out);
+}
+
+.cm-passage-list[data-entering] {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+.cm-passage-foot {
+  padding-top: 32px;
+}
+
+.wr-passage-row {
+  padding: 8px 12px;
+  border-left: 1px solid var(--line-subtle);
+}
+
+.wr-passage-row-head,
+.wr-passage-foot-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wr-passage-row-head .wr-backlinks-page {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wr-passage-reason {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--text-caption);
+}
+
+.wr-passage-above,
+.wr-passage-says {
+  margin: 0;
+}
+
+.wr-passage-above {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wr-passage-act {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: var(--radius-chip);
+  color: var(--text-muted);
+  font-size: var(--text-label);
+  font-weight: 600;
+}
+
+.wr-passage-row-head .wr-passage-act {
+  margin-left: auto;
+}
+
+button.wr-passage-act {
+  background: color-mix(in oklab, var(--accent) 9%, transparent);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background-color var(--motion-hover) var(--ease-hover);
+}
+
+button.wr-passage-act:hover {
+  background: color-mix(in oklab, var(--accent) 18%, transparent);
+}
+
+.wr-passage-foot-toggle {
+  color: var(--text-muted);
+  font-size: var(--text-label);
+  cursor: pointer;
+}
+
+.wr-passage-foot-toggle:hover {
+  color: var(--text-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cm-passage-list {
+    transition: opacity var(--motion-fast) var(--ease-out);
+  }
+  .cm-passage-list[data-entering] {
+    transform: none;
+  }
+}

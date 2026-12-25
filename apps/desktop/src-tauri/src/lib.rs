@@ -531,6 +531,11 @@ fn handle_single_instance(app: &tauri::AppHandle, argv: Vec<String>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // reqwest is built with `rustls-no-provider`: without this, the first
+    // request panics and the window waits for its answer forever. Only an
+    // earlier install makes this fail, and that is as good.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             handle_single_instance(app, argv);
@@ -622,6 +627,10 @@ pub fn run() {
             commands::search::fuzzy_search,
             commands::search::find_file_by_name,
             commands::search::find_block_references,
+            commands::backlinks::page_backlinks,
+            commands::meaning::meaning_model,
+            commands::meaning::meaning_model_download,
+            commands::meaning::close_in_meaning,
             commands::search::find_lines_mentioning,
             commands::spaces::list_typed_notes,
             commands::images::save_clipboard_image,
