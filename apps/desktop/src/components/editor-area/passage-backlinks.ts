@@ -227,6 +227,10 @@ function decorate(state: EditorState, value: FieldValue): DecorationSet {
 
 const sharedWord = Decoration.mark({ class: "cm-shared-word" });
 
+/** Nothing but space and commas between two shared words: they read as one
+ *  phrase. */
+const PHRASE_GAP_RE = /^[\s,，、]*$/;
+
 /** Where any of `terms` stands in `text`, neighbours joined (Chinese pairs
  *  overlap). */
 function mergedHits(text: string, terms: ReadonlySet<string>): { from: number; to: number }[] {
@@ -234,7 +238,8 @@ function mergedHits(text: string, terms: ReadonlySet<string>): { from: number; t
   for (const hit of termsIn(text)) {
     if (!terms.has(hit.term)) continue;
     const last = out[out.length - 1];
-    if (last && hit.from <= last.to) last.to = Math.max(last.to, hit.to);
+    if (last && (hit.from <= last.to || PHRASE_GAP_RE.test(text.slice(last.to, hit.from))))
+      last.to = Math.max(last.to, hit.to);
     else out.push({ from: hit.from, to: hit.to });
   }
   return out;
@@ -305,37 +310,48 @@ function placedAt(view: EditorView, pos: number): number | null {
   return placed.find((group) => group.to === pos)?.from ?? null;
 }
 
-function rowElement(row: Row, act: (row: Row) => void): HTMLElement {
+/** What the linking note says, the words shared with the passage washed. */
+function saysElement(line: Row["lines"][number]): HTMLElement {
+  const says = el("p", "wr-passage-says");
+  let at = 0;
+  for (const hit of mergedHits(line.says, new Set(line.terms))) {
+    says.append(line.says.slice(at, hit.from));
+    says.append(el("mark", "cm-shared-word", line.says.slice(hit.from, hit.to)));
+    at = hit.to;
+  }
+  says.append(line.says.slice(at));
+  return says;
+}
+
+/** A card: what the note says first, then which note it is, and the button. */
+function rowElement(row: Row, act?: (row: Row) => void): HTMLElement {
   const item = el("div", "wr-passage-row");
-  const head = el("div", "wr-passage-row-head");
-  const page = button("wr-backlinks-page", getFileStem(row.path), () => {
+  const text = el("div", "wr-passage-text");
+  // One line's place stands beside the note's name; several each keep theirs.
+  const only = row.lines.length === 1 ? row.lines[0] : undefined;
+  for (const line of row.lines) {
+    text.append(saysElement(line));
+    if (!only && line.above) text.append(el("p", "wr-passage-above", line.above));
+  }
+  const source = el("div", "wr-passage-source");
+  const page = button("wr-passage-page", getFileStem(row.path), () => {
     void editorApi.openLinkedPage(row.path);
   });
   page.title = "Open page";
-  head.append(page);
+  source.append(page);
+  if (only?.above) source.append(el("span", "wr-passage-above", only.above));
   const reason = row.kind && REASON[row.kind];
-  if (reason) head.append(el("span", "wr-passage-reason", reason));
-  if (row.action === "linked") head.append(el("span", "wr-passage-act", "Linked"));
-  else if (row.action) {
+  if (reason) source.append(el("span", "wr-passage-reason", reason));
+  text.append(source);
+  item.append(text);
+  if (row.action === "linked") item.append(el("span", "wr-passage-act", "Linked"));
+  else if (row.action && act) {
     const action = button("wr-passage-act", row.action === "undo" ? "Undo" : "Insert", () =>
       act(row),
     );
     action.title =
       row.action === "undo" ? "Take the link out again" : "Link to this page after the passage";
-    head.append(action);
-  }
-  item.append(head);
-  for (const line of row.lines) {
-    if (line.above) item.append(el("p", "wr-passage-above", line.above));
-    const says = el("p", "wr-passage-says");
-    let at = 0;
-    for (const hit of mergedHits(line.says, new Set(line.terms))) {
-      says.append(line.says.slice(at, hit.from));
-      says.append(el("mark", "cm-shared-word", line.says.slice(hit.from, hit.to)));
-      at = hit.to;
-    }
-    says.append(line.says.slice(at));
-    item.append(says);
+    item.append(action);
   }
   return item;
 }
@@ -361,20 +377,20 @@ class ListWidget extends WidgetType {
 
   toDOM(view: EditorView): HTMLElement {
     const node = el("div", "cm-passage-list");
+    node.append(el("div", "wr-passage-tray"));
     this.fill(node, view);
     enter(node);
     return node;
   }
 
   updateDOM(node: HTMLElement, view: EditorView): boolean {
-    node.replaceChildren();
     this.fill(node, view);
     view.requestMeasure();
     return true;
   }
 
   private fill(node: HTMLElement, view: EditorView) {
-    node.append(
+    node.firstElementChild!.replaceChildren(
       ...this.rows.map((row) =>
         rowElement(row, ({ path, action }) => {
           const from = placedAt(view, view.posAtDOM(node));
@@ -387,7 +403,7 @@ class ListWidget extends WidgetType {
   }
 
   get estimatedHeight(): number {
-    return this.rows.reduce((sum, row) => sum + 32 + row.lines.length * 48, 0);
+    return this.rows.reduce((sum, row) => sum + 50 + row.lines.length * 26, 28);
   }
 
   ignoreEvent(): boolean {
@@ -445,7 +461,7 @@ class FootWidget extends WidgetType {
       head.append(offer, el("span", "wr-passage-reason", `${mb} MB, once`));
     }
     node.append(head);
-    if (this.open) node.append(...this.rows.map((row) => rowElement(row, () => {})));
+    if (this.open) node.append(...this.rows.map((row) => rowElement(row)));
   }
 
   get estimatedHeight(): number {

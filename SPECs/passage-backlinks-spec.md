@@ -7,7 +7,7 @@ People read backlinks to check which of them are about which part of the text, a
 ## Behaviour
 
 - A passage is a paragraph, a quote or one list item. When other notes link to this one about it, a small count stands at the end of its last line: the number of notes not linked from the passage yet, or ✓ when every one is.
-- Clicking the count opens the backlinks under the passage: each linking note's name (opens it), the headings and items the line sits under, and what the line says. The words the passage and the backlink share are washed on both sides. Escape, or the count again, closes it. One list is open at a time.
+- Clicking the count opens the backlinks under the passage, in a grey tray with a card per linking note: what the line says, under it the note's name (opens it) and the headings and items the line sits under, and the button at the right. The words the passage and the backlink share are washed in ink on both sides, never in a colour. Escape, or the count again, closes it. One list is open at a time.
 - **Insert** adds `[[Note]]` after the passage's last word, before any ` ^id`, and the button becomes **Undo**. ⌘Z works too. A link that was already in the passage reads **Linked**: taking out what the writer typed is not this button's job.
 - Backlinks that match no passage are counted under the note ("3 backlinks match no passage"); clicking lists them. A note nothing links to shows nothing.
 - Settings → Editor → **Backlinks beside passages** turns it off.
