@@ -43,7 +43,7 @@ Words can't pair 午睡 with "nap". A small text model can: paraphrase-multiling
 
 `page_backlinks` (`commands/backlinks.rs`) finds lines linking to the page by the same rule as `resolveWikiLink`: a bare name only when one note has it, else the path. It picks notes with the line index (`search.rs`), so a scan only `stat`s each note and never waits on iCloud. Frontmatter, code, HTML and the pen's own lines don't count. The newest 300 lines are kept.
 
-It runs 150ms after a note opens, and when another note is saved, a file changes outside the app, or the index finishes. A hidden tab waits until it shows. Edits here re-place the known backlinks 900ms after typing stops. Nothing moves while a list is open.
+It runs 150ms after a note opens, and when another note is saved, a file changes outside the app, or the index finishes. A hidden tab waits until it shows. Edits here re-place the known backlinks 900ms after typing stops. Nothing moves while a list is open. A page ⌘↓ took to its bottom stays there when the counts arrive after it (`stayAtPageBottom` in `page-edge-keys.ts`).
 
 ## Limits
 

@@ -50,6 +50,17 @@ const edgeScrollHandler = EditorView.scrollHandler.of((view, range) => {
   return true;
 });
 
+/** For something about to be drawn below the text: the effects that keep a page
+ *  ⌘↓ took to its bottom there. None once the reader has scrolled away. */
+export function stayAtPageBottom(view: EditorView): StateEffect<unknown>[] {
+  if (view.state.field(edgeIntent, false) !== "bottom") return [];
+  const scroller = findOuterScroller(view.dom);
+  if (!scroller) return [];
+  const left = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+  if (left >= 2) return [];
+  return [toEdge.of("bottom"), EditorView.scrollIntoView(view.state.doc.length)];
+}
+
 /** ⌘↑ / ⌘↓ (Ctrl+Home / Ctrl+End elsewhere): the top or bottom of the page. */
 export const pageEdgeKeys = [
   edgeIntent,

@@ -1,5 +1,6 @@
 // Backlinks beside passages (docs/qa/user-journeys.md, BL).
 import { ok, strictEqual } from "node:assert";
+import { readFileSync, writeFileSync } from "node:fs";
 import {
   invoke,
   mouseClick,
@@ -181,5 +182,58 @@ describe("Backlinks beside passages", () => {
     });
     await flip();
     await waitForCount("Tomatoes", "1");
+  });
+
+  it("BL-08 backlinks that arrive after ⌘↓ leave the page at its bottom", async () => {
+    // The one note that links to Long essay, changed from outside the app.
+    const hub = garden.replace("Garden.md", "Pinch hub.md");
+    const linked = readFileSync(hub, "utf8");
+    /** How far the page is from its bottom. The nudge makes CodeMirror measure:
+     *  the hidden e2e window runs no frames (qa-checklist harness notes). */
+    const fromBottom = (nudge) =>
+      browser.execute((by) => {
+        const scope = document.querySelector("[data-column-tab][data-focused]") ?? document;
+        const editor = [...scope.querySelectorAll(".cm-editor")].find((el) => el.offsetParent);
+        let scroller = editor.parentElement;
+        while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) {
+          scroller = scroller.parentElement;
+        }
+        scroller.scrollTop += by;
+        return {
+          left: scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop,
+          foot: editor.querySelector(".cm-passage-foot") !== null,
+        };
+      }, nudge);
+    const waitForBottom = async (foot, timeoutMsg) => {
+      let step = -1;
+      let seen = null;
+      await browser
+        .waitUntil(
+          async () => {
+            await fromBottom(step);
+            step = -step;
+            await browser.pause(150);
+            seen = await fromBottom(0);
+            return seen.left < 2 && seen.foot === foot;
+          },
+          { timeout: 8_000, interval: 100 },
+        )
+        .catch(() => {
+          throw new Error(`${timeoutMsg}: ${JSON.stringify(seen)}`);
+        });
+    };
+
+    try {
+      writeFileSync(hub, linked.replace("[[Long essay]]", "Long essay"));
+      await openViaPalette("Long essay");
+      await browser.pause(1_500);
+      await typeInEditor("", { atEnd: false });
+      await pressCmd("ArrowDown", { inFocus: true });
+      await waitForBottom(false, "⌘↓ did not reach the bottom of the page");
+      writeFileSync(hub, linked);
+      await waitForBottom(true, "the backlinks pushed the page off its bottom");
+    } finally {
+      writeFileSync(hub, linked);
+    }
   });
 });

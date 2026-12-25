@@ -199,6 +199,7 @@ note they come from; the ones about no passage are listed under the note.
 | BL-05 | Turn off Settings → Editor → Backlinks beside passages                                           | The counts go; turning it on brings them back                                                                         | auto: backlinks |
 | BL-06 | **Match by meaning too**, on a note with an unmatched backlink that says the same in other words | The download counts up in %; then that backlink has moved to its passage, "Close in meaning"                          | you             |
 | BL-07 | Click after the last words of a note with backlinks listed under it, and type                    | The words land in the note, above the list                                                                            | auto: backlinks |
+| BL-08 | In a long note, ⌘↓ before the backlinks under it have shown                                      | The page ends at its very bottom, with the backlinks in view                                                          | auto: backlinks |
 
 ## Blocks — BLK
 

@@ -40,6 +40,7 @@ import { canonicalWikiTarget } from "@/lib/wiki-links";
 import { useSettingsStore } from "@/stores/settings-store";
 import { showEditorNotice } from "./editor-notice-store";
 import { isInHiddenTab, tabColumnOf } from "./hidden-tab";
+import { stayAtPageBottom } from "./page-edge-keys";
 import "./passage-backlinks.css";
 
 // Backlinks beside the passage they are about (SPECs/passage-backlinks-spec.md):
@@ -754,7 +755,12 @@ class PassageBacklinksPlugin {
       JSON.stringify([placed, unmatched, offer]) ===
       JSON.stringify([value.placed, value.unmatched, value.offer]);
     if (!same) {
-      this.view.dispatch({ effects: setPassageBacklinks.of({ placed, unmatched, offer }) });
+      this.view.dispatch({
+        effects: [
+          setPassageBacklinks.of({ placed, unmatched, offer }),
+          ...stayAtPageBottom(this.view),
+        ],
+      });
     }
   }
 
